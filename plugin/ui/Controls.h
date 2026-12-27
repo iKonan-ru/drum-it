@@ -81,11 +81,12 @@ private:
 class Number final : public Control
 {
 public:
-    Number (juce::RangedAudioParameter&, juce::String title, juce::String hint, float size);
+    Number (juce::RangedAudioParameter&, juce::String title, juce::String hint, float size, juce::Colour = colour::ink);
     void paint (juce::Graphics&) override;
 
 private:
     float size;
+    juce::Colour tint;
 };
 
 // Горизонтальный ползунок

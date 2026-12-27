@@ -42,6 +42,11 @@ bool saturates (Mode mode)
     return mode == Mode::kick || mode == Mode::snare || mode == Mode::percussion || mode == Mode::drumBus;
 }
 
+bool hasLayers (Mode mode) { return mode == Mode::kick || mode == Mode::snare; }
+
+// пик первых 3 мс тише полного: тело бочки набирает силу дольше
+float earlyDb (Mode mode) { return mode == Mode::kick ? -5.0f : -1.0f; }
+
 bool limitsPeaks (Mode mode)
 {
     return mode == Mode::kick || mode == Mode::snare || mode == Mode::toms || mode == Mode::drumBus;
@@ -66,6 +71,8 @@ void Engine::prepare (double sampleRate)
     mask = size - 1;
     for (auto& channel : history)
         channel.assign (static_cast<size_t> (size), 0.0f);
+    for (auto& channel : added)
+        channel.assign (static_cast<size_t> (size), 0.0f);
     levels.assign (static_cast<size_t> (size), 1.0f);
 
     for (auto* ramp : { &delayFade, &input, &output, &wet, &gainRamp })
@@ -77,6 +84,9 @@ void Engine::prepare (double sampleRate)
     peaks.prepare (sampleRate);
     space.prepare (sampleRate);
     autoGain.prepare (sampleRate);
+    trigger.prepare (sampleRate);
+    for (auto& player : players)
+        player.prepare (sampleRate);
     reset();
 }
 
@@ -91,6 +101,11 @@ void Engine::reset()
     peaks.reset();
     space.reset();
     hitLevel.reset();
+    trigger.reset();
+    for (auto& player : players)
+        player.reset();
+    for (auto& channel : added)
+        std::fill (channel.begin(), channel.end(), 0.0f);
     writeAt = 0;
     untilControl = 0;
     filling = 0;
@@ -142,9 +157,27 @@ void Engine::follow()
     levelStep = (levelGoal - level) / static_cast<float> (Tone::controlStep);
 }
 
+// Сэмплы звучат в громкости дорожки: удар обычной силы - так, будто пик дорожки равен HitLevel::reference
+void Engine::launch (const Trigger::Hit& hit)
+{
+    const float peak = 20.0f * std::log10 (hit.peak) - earlyDb (active.mode);
+    // первый удар на дорожке считается обычным
+    const float usual = hitLevel.foundDb() == 0.0f ? peak : hitLevel.foundDb();
+    const float force = std::clamp (peak - usual, -36.0f, 3.0f) * active.layers.dynamics / 100.0f;
+    // звук к этому месту задержан на опережение детектора и насыщение
+    layersOf (active.mode).trigger (lead + Shaper::latency - hit.ago, toGain (usual - HitLevel::reference + force));
+}
+
 void Engine::control (bool switching)
 {
     const Settings& settings = active;
+    if (hasLayers (settings.mode))
+    {
+        const float usual = hitLevel.foundDb();
+        trigger.set (toGain (usual == 0.0f ? -60.0f : usual + earlyDb (settings.mode) + settings.layers.thresholdDb),
+                     settings.layers.retriggerMs);
+        layersOf (settings.mode).update (settings.layers, toGain (usual == 0.0f ? 0.0f : usual - HitLevel::reference), fresh || switching);
+    }
     if (restoringTone.exchange (false))
         dynamics.kickTone.restore (restoredTone.load());
     dynamics.update (settings, lead, Tone::controlStep);
@@ -233,6 +266,11 @@ void Engine::process (float* const* audio, int channels, int frames, const Setti
             saturation.reset();
             peaks.reset();
             space.reset();
+            trigger.reset();
+            for (auto& player : players)
+                player.reset();
+            for (auto& channel : added)
+                std::fill (channel.begin(), channel.end(), 0.0f);
             autoGain.restart();
             untilControl = 0;
             filling = static_cast<int> (rate * 0.005);
@@ -298,6 +336,21 @@ void Engine::process (float* const* audio, int channels, int frames, const Setti
         if (saturates (active.mode))
             saturation.process (frame.data(), channels);
         scale (1.0f / levelInside);
+        if (hasLayers (active.mode))
+        {
+            if (Trigger::Hit hit; trigger.process (peak, dynamics.hit(), hit))
+                launch (hit);
+            std::array<float, maxChannels> layer {};
+            layersOf (active.mode).process (layer.data(), channels);
+            for (size_t c = 0; c < static_cast<size_t> (channels); ++c)
+            {
+                // Input двигает живой звук и сэмплы вместе
+                layer[c] *= inputGain;
+                frame[c] += layer[c];
+                added[c][static_cast<size_t> (writeAt)] = layer[c];
+                before[c] += added[c][static_cast<size_t> ((writeAt - (shaping - Shaper::latency)) & mask)];
+            }
+        }
         tone.process (frame.data(), channels);
         if (active.mode == Mode::snare || active.mode == Mode::percussion)
             space.process (frame.data(), channels);

@@ -1,5 +1,7 @@
 #include "Controls.h"
 
+#include "Settings.h"
+
 namespace drumit::ui
 {
 
@@ -21,8 +23,12 @@ Control::Control (juce::RangedAudioParameter& p, juce::String t, juce::String h)
 juce::String Control::valueText()
 {
     const auto unit = parameter.getLabel();
-    const auto number = unit == "%" ? juce::String (juce::roundToInt (getValue())) : juce::String (getValue(), 1);
-    return withMinus (number == "-0.0" ? "0.0" : number) + (unit == "%" ? "" : " ") + unit;
+    if (parameter.getNormalisableRange().start <= LayerSettings::silentDb && getValue() <= static_cast<double> (LayerSettings::silentDb))
+        return withMinus ("-") + juce::String::charToString (0x221e) + " " + unit;
+    const float step = parameter.getNormalisableRange().interval;
+    const int digits = unit == "%" || step >= 1.0f ? 0 : step >= 0.1f ? 1 : 2;
+    const auto number = digits == 0 ? juce::String (juce::roundToInt (getValue())) : juce::String (getValue(), digits);
+    return withMinus (number.containsAnyOf ("123456789") ? number : number.removeCharacters ("-")) + (unit == "%" ? "" : " ") + unit;
 }
 
 juce::String Control::getTooltip()
@@ -197,15 +203,16 @@ void Dial::render (float scale, juce::Point<float> offset)
 
 // ---------------------------------------------------------------------------------------------
 
-Number::Number (juce::RangedAudioParameter& p, juce::String title, juce::String hint, float s)
-    : Control (p, std::move (title), std::move (hint)), size (s)
+Number::Number (juce::RangedAudioParameter& p, juce::String title, juce::String hint, float s, juce::Colour t)
+    : Control (p, std::move (title), std::move (hint)), size (s), tint (t)
 {
     setMouseCursor (juce::MouseCursor::UpDownResizeCursor);
 }
 
 void Number::paint (juce::Graphics& g)
 {
-    g.setColour (over && isEnabled() ? colour::gold : colour::ink.withMultipliedAlpha (isEnabled() ? 1.0f : 0.5f));
+    g.setColour (over && isEnabled() ? (tint == colour::gold ? juce::Colours::white : colour::gold)
+                                      : tint.withMultipliedAlpha (isEnabled() ? 1.0f : 0.5f));
     g.setFont (font (size, thin (g)));
     g.drawText (valueText(), getLocalBounds().toFloat(), juce::Justification::centred, false);
 }

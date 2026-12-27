@@ -8,7 +8,7 @@ namespace drumit
 namespace
 {
 constexpr auto formatProperty = "format";
-constexpr int formatVersion = 1;
+constexpr int formatVersion = 2; // 1 - XML без сэмплов
 constexpr auto autoGainProperty = "auto_gain_db";
 constexpr auto kickToneProperty = "kick_tone_hz";
 constexpr auto hitLevelProperty = "hit_level_db";
@@ -25,15 +25,27 @@ Processor::Processor()
       bypass (*state.getRawParameterValue (id::bypass)),
       autoGain (*state.getRawParameterValue (id::autoGain)),
       quality (*state.getRawParameterValue (id::quality)),
-      values (modeValues (state))
+      values (modeValues (state)),
+      samples (core, values, [this] { triggerAsyncUpdate(); })
 {
-    state.addParameterListener (id::mode, this);
+    listen (true);
 }
 
 Processor::~Processor()
 {
-    state.removeParameterListener (id::mode, this);
+    listen (false);
     cancelPendingUpdate();
+}
+
+// режим меняет задержку, высота сэмпла - сам звук
+void Processor::listen (bool on)
+{
+    juce::StringArray names { id::mode };
+    for (const int layerMode : { 1, 2 })
+        for (int slot = 0; slot < LayerSettings::slots; ++slot)
+            names.add (layerId (layerMode, slot, "Pitch"));
+    for (const auto& name : names)
+        on ? state.addParameterListener (name, this) : state.removeParameterListener (name, this);
 }
 
 bool Processor::isBusesLayoutSupported (const BusesLayout& layout) const
@@ -46,14 +58,20 @@ bool Processor::isBusesLayoutSupported (const BusesLayout& layout) const
 void Processor::prepareToPlay (double sampleRate, int)
 {
     core.prepare (sampleRate);
+    samples.prepare (sampleRate);
     handleAsyncUpdate();
 }
 
 Settings Processor::settings() const
 {
     const int index = juce::roundToInt (mode.load());
-    Settings now { static_cast<Mode> (index), input.load(), output.load(), bypass.load() >= 0.5f,
-                   autoGain.load() >= 0.5f, quality.load() >= 0.5f };
+    Settings now;
+    now.mode = static_cast<Mode> (index);
+    now.inputDb = input.load();
+    now.outputDb = output.load();
+    now.bypass = bypass.load() >= 0.5f;
+    now.autoGain = autoGain.load() >= 0.5f;
+    now.highQuality = quality.load() >= 0.5f;
 
     const auto& own = values[static_cast<size_t> (index)];
     if (own.amount != nullptr)
@@ -67,6 +85,20 @@ Settings Processor::settings() const
         now.autoBalance = own.autoBalance->load() >= 0.5f;
     if (own.adaptiveEq != nullptr)
         now.adaptiveEq = own.adaptiveEq->load() >= 0.5f;
+
+    if (own.layer != nullptr)
+    {
+        now.layers.levelDb = own.layer->load();
+        now.layers.dynamics = own.dynamics->load();
+        now.layers.thresholdDb = own.threshold->load();
+        now.layers.retriggerMs = own.retrigger->load();
+        for (size_t i = 0; i < own.slots.size(); ++i)
+        {
+            const auto& slot = own.slots[i];
+            now.layers.slot[i] = { slot.level->load(), slot.offset->load(), slot.invert->load() >= 0.5f,
+                                   slot.mute->load() >= 0.5f, solos[static_cast<size_t> (index - 1)][i].load() };
+        }
+    }
 
     return now;
 }
@@ -97,6 +129,7 @@ void Processor::parameterChanged (const juce::String&, float)
 void Processor::handleAsyncUpdate()
 {
     setLatencySamples (Engine::latency (settings().mode, getSampleRate()));
+    samples.render();
 }
 
 juce::AudioProcessorEditor* Processor::createEditor()
@@ -112,20 +145,31 @@ void Processor::getStateInformation (juce::MemoryBlock& data)
     tree.setProperty (autoGainProperty, core.autoGainDb(), nullptr);
     tree.setProperty (kickToneProperty, core.kickToneHz(), nullptr);
     tree.setProperty (hitLevelProperty, core.hitLevelDb(), nullptr);
+    tree.appendChild (samples.save(), nullptr);
 
-    if (const auto xml = tree.createXml())
-        copyXmlToBinary (*xml, data);
+    juce::MemoryOutputStream stream (data, false);
+    tree.writeToStream (stream);
 }
 
 void Processor::setStateInformation (const void* data, int size)
 {
-    const auto xml = getXmlFromBinary (data, size);
+    juce::ValueTree tree;
+    if (const auto xml = getXmlFromBinary (data, size))
+        tree = juce::ValueTree::fromXml (*xml);
+    else if (const auto type = state.state.getType().toString().toStdString();
+             static_cast<size_t> (size) > type.size() && std::memcmp (data, type.c_str(), type.size() + 1) == 0)
+        tree = juce::ValueTree::readFromData (data, static_cast<size_t> (size));
 
-    if (xml == nullptr || ! xml->hasTagName (state.state.getType()))
+    if (! tree.hasType (state.state.getType()))
         return;
 
-    const auto tree = juce::ValueTree::fromXml (*xml);
+    const auto sounds = tree.getChildWithName (Samples::treeType);
+    tree.removeChild (sounds, nullptr);
     state.replaceState (tree);
+    for (auto& layerMode : solos)
+        for (auto& one : layerMode)
+            one.store (false);
+    samples.restore (sounds);
     core.restoreAutoGain (static_cast<float> (tree.getProperty (autoGainProperty, 0.0f)));
     core.restoreKickTone (static_cast<float> (tree.getProperty (kickToneProperty, 0.0f)));
     core.restoreHitLevel (static_cast<float> (tree.getProperty (hitLevelProperty, 0.0f)));

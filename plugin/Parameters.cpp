@@ -57,6 +57,24 @@ std::unique_ptr<juce::AudioParameterFloat> level (const char* id, const juce::St
             [] (float value, int) { return juce::String (value, 1); }));
 }
 
+std::unique_ptr<juce::AudioParameterFloat> number (const juce::String& name, float from, float to, float step, float start,
+                                                   const char* unit, bool automatable = true)
+{
+    const int digits = step >= 1.0f ? 0 : step >= 0.1f ? 1 : 2;
+    const bool volume = from <= LayerSettings::silentDb;
+    return std::make_unique<juce::AudioParameterFloat> (
+        makeId (name), name, juce::NormalisableRange<float> (from, to, step), start,
+        juce::AudioParameterFloatAttributes()
+            .withLabel (unit)
+            .withAutomatable (automatable)
+            .withStringFromValueFunction ([digits, volume] (float value, int) {
+                return volume && value <= LayerSettings::silentDb ? juce::String ("-inf") : juce::String (value, digits);
+            })
+            .withValueFromStringFunction ([from] (const juce::String& text) {
+                return text.trim().startsWithIgnoreCase ("-inf") ? from : text.getFloatValue();
+            }));
+}
+
 std::unique_ptr<juce::AudioParameterChoice> choice (juce::ParameterID id, const juce::String& name,
                                                     const juce::StringArray& items, int start, bool automatable = true)
 {
@@ -92,6 +110,11 @@ juce::String modeId (int mode, const juce::String& part)
     return makeId (juce::String (modes()[static_cast<size_t> (mode - 1)].name) + " " + part).getParamID();
 }
 
+juce::String layerId (int mode, int slot, const juce::String& part)
+{
+    return modeId (mode, "Layer " + juce::String (slot + 1) + " " + part);
+}
+
 juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
 {
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
@@ -125,6 +148,25 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
         else if (name == "Toms")
             group->addChild (toggle (makeId (full ("Auto Balance")), full ("Auto Balance"), true));
 
+        if (name == "Kick" || name == "Snare")
+        {
+            const LayerSettings start;
+            group->addChild (number (full ("Layer"), -61.0f, 6.0f, 0.1f, start.levelDb, "dB"),
+                             percent (full ("Layer Dynamics"), start.dynamics),
+                             number (full ("Layer Threshold"), -50.0f, -3.0f, 0.1f, start.thresholdDb, "dB"),
+                             number (full ("Layer Retrigger"), 20.0f, 100.0f, 1.0f, name == "Kick" ? 35.0f : 24.0f, "ms"));
+            for (int slot = 1; slot <= LayerSettings::slots; ++slot)
+            {
+                const auto own = [&] (const char* part) { return name + " Layer " + juce::String (slot) + " " + part; };
+                // высота пересчитывается вне звукового потока: автоматизация звучала бы не вовремя
+                group->addChild (number (own ("Level"), -61.0f, 6.0f, 0.1f, 0.0f, "dB"),
+                                 number (own ("Pitch"), -12.0f, 12.0f, 0.1f, 0.0f, "st", false),
+                                 number (own ("Offset"), -1.0f, 15.0f, 0.01f, 0.0f, "ms"),
+                                 toggle (makeId (own ("Invert")), own ("Invert"), false),
+                                 toggle (makeId (own ("Mute")), own ("Mute"), false));
+            }
+        }
+
         layout.add (std::move (group));
     }
 
@@ -138,7 +180,7 @@ std::array<ModeValues, 9> modeValues (const juce::AudioProcessorValueTreeState& 
     for (size_t i = 0; i < modes().size(); ++i)
     {
         const auto& mode = modes()[i];
-        const auto value = [&] (const char* part) {
+        const auto value = [&] (const juce::String& part) {
             return state.getRawParameterValue (makeId (juce::String (mode.name) + " " + part).getParamID());
         };
 
@@ -149,6 +191,15 @@ std::array<ModeValues, 9> modeValues (const juce::AudioProcessorValueTreeState& 
         values.character = value ("Character");
         values.autoBalance = value ("Auto Balance");
         values.adaptiveEq = value ("Adaptive EQ");
+        values.layer = value ("Layer");
+        values.dynamics = value ("Layer Dynamics");
+        values.threshold = value ("Layer Threshold");
+        values.retrigger = value ("Layer Retrigger");
+        for (size_t s = 0; s < values.slots.size(); ++s)
+        {
+            const auto own = [&] (const char* part) { return value ("Layer " + juce::String (s + 1) + " " + part); };
+            values.slots[s] = { own ("Level"), own ("Pitch"), own ("Offset"), own ("Invert"), own ("Mute") };
+        }
     }
 
     return result;

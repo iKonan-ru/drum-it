@@ -5,6 +5,7 @@
 #include "Engine.h"
 #include "Monitor.h"
 #include "Parameters.h"
+#include "Samples.h"
 
 namespace drumit
 {
@@ -20,7 +21,7 @@ public:
     const juce::String getName() const override { return JucePlugin_Name; }
     bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return false; }
-    double getTailLengthSeconds() const override { return 1.0; } // отзвук комнаты
+    double getTailLengthSeconds() const override { return samples.longest(); }
 
     bool isBusesLayoutSupported (const BusesLayout&) const override;
     void prepareToPlay (double sampleRate, int maximumBlock) override;
@@ -46,8 +47,11 @@ public:
     const Engine& engine() const { return core; }
     Settings settings() const;
     Monitor monitor;
+    // Solo живёт до закрытия проекта; номер режима - 1 или 2
+    std::atomic<bool>& solo (int layerMode, int slot) { return solos[static_cast<size_t> (layerMode - 1)][static_cast<size_t> (slot)]; }
 
 private:
+    void listen (bool on);
     void parameterChanged (const juce::String&, float) override;
     void handleAsyncUpdate() override;
 
@@ -60,6 +64,12 @@ private:
     std::atomic<float>& quality;
     std::array<ModeValues, 9> values;
     Engine core;
+    std::array<std::array<std::atomic<bool>, LayerSettings::slots>, 2> solos {};
+
+public:
+    Samples samples;
+
+private:
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Processor)
 };

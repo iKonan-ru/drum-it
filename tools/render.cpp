@@ -5,6 +5,7 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 
 #include "Engine.h"
+#include "SampleFile.h"
 
 namespace
 {
@@ -15,6 +16,8 @@ constexpr auto help = R"(drumit-render <режим> <вход.wav> <выход.w
   --character 0          характер: 0, 1 или 2 (без ключа - как у нового плагина)
   --input 0 --output 0   дБ
   --no-auto-gain --no-adaptive-eq --no-auto-balance --high-quality
+  --layer сэмпл.wav      сэмпл под живым звуком, до трёх раз (kick, snare)
+  --layer-level -15      общая громкость сэмплов, дБ
   --once                 один проход, как при первом запуске. Без ключа сначала идёт проход
                          вхолостую: плагин в проекте уже слышал дорожку
 )";
@@ -48,6 +51,8 @@ int main (int argc, char** argv)
     settings.character = settings.mode == Mode::snare ? 1 : 0;
 
     bool once = false;
+    std::vector<std::shared_ptr<const SampleFile>> samples;
+    settings.layers.retriggerMs = settings.mode == Mode::snare ? 24.0f : 35.0f;
     for (int i = 3; i < args.size(); ++i)
     {
         const auto key = args[i].text;
@@ -75,11 +80,27 @@ int main (int argc, char** argv)
             settings.autoBalance = false;
         else if (key == "--high-quality")
             settings.highQuality = true;
+        else if (key == "--layer")
+        {
+            const auto name = value();
+            juce::String error;
+            auto sample = SampleFile::read (juce::File::getCurrentWorkingDirectory().getChildFile (name), error);
+            if (sample == nullptr)
+                return fail (name + ": " + error);
+            samples.push_back (std::move (sample));
+        }
+        else if (key == "--layer-level")
+            settings.layers.levelDb = value().getFloatValue();
         else if (key == "--once")
             once = true;
         else
             return fail (juce::String::fromUTF8 ("неизвестный ключ: ") + key);
     }
+
+    if (! samples.empty() && settings.mode != Mode::kick && settings.mode != Mode::snare)
+        return fail (juce::String::fromUTF8 ("сэмплы есть только у kick и snare"));
+    if (samples.size() > static_cast<size_t> (LayerSettings::slots))
+        return fail (juce::String::fromUTF8 ("сэмплов может быть не больше трёх"));
 
     const auto inFile = args[1].resolveAsFile(), outFile = args[2].resolveAsFile();
     if (inFile == outFile)
@@ -100,6 +121,9 @@ int main (int argc, char** argv)
 
     Engine engine;
     engine.prepare (reader->sampleRate);
+    for (size_t i = 0; i < samples.size(); ++i)
+        engine.layersOf (settings.mode).setSound (static_cast<int> (i), std::make_shared<Sound> (renderSound (
+            samples[i]->sound, samples[i]->marker, reader->sampleRate, 0.0)));
     float deepest = 0.0f;
     for (int pass = once ? 1 : 0; pass < 2; ++pass)
     {

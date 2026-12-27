@@ -21,7 +21,8 @@ FetchContent_MakeAvailable(JUCE)
 
 # обработка звука: без JUCE, чтобы её же использовал прогон WAV без DAW
 add_library(drumit_core STATIC core/AutoGain.cpp core/DynamicBand.cpp core/Dynamics.cpp core/Engine.cpp
-    core/HitLevel.cpp core/KickTone.cpp core/Pitch.cpp core/Space.cpp core/TomBalance.cpp core/Tone.cpp)
+    core/HitLevel.cpp core/KickTone.cpp core/Layers.cpp core/Pitch.cpp core/Sound.cpp core/Space.cpp core/TomBalance.cpp
+    core/Tone.cpp core/Trigger.cpp)
 # SYSTEM: у плагина строже предупреждения JUCE, ядро проверяется своими
 target_include_directories(drumit_core PRIVATE core)
 target_include_directories(drumit_core SYSTEM INTERFACE core)
@@ -44,8 +45,9 @@ juce_add_binary_data(DrumITAssets HEADER_NAME BinaryData.h NAMESPACE BinaryData 
     plugin/assets/OpenSans-SemiBold.ttf)
 set_target_properties(DrumITAssets PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
-target_sources(DrumIT PRIVATE plugin/Parameters.cpp plugin/Processor.cpp plugin/ui/Artwork.cpp plugin/ui/Controls.cpp
-    plugin/ui/Editor.cpp plugin/ui/Graphs.cpp plugin/ui/Theme.cpp)
+target_sources(DrumIT PRIVATE plugin/Parameters.cpp plugin/Processor.cpp plugin/SampleFile.cpp plugin/Samples.cpp
+    plugin/ui/Artwork.cpp plugin/ui/Controls.cpp plugin/ui/Editor.cpp plugin/ui/Graphs.cpp plugin/ui/LayerPanel.cpp
+    plugin/ui/Theme.cpp)
 # русские подсказки в исходниках
 target_compile_options(DrumIT PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
 target_compile_definitions(DrumIT PUBLIC
@@ -65,7 +67,8 @@ target_link_libraries(DrumIT
 
 # прогон WAV через обработку без DAW; собирается отдельно: cmake --build build --target drumit-render
 juce_add_console_app(drumit-render PRODUCT_NAME drumit-render)
-target_sources(drumit-render PRIVATE tools/render.cpp)
+target_sources(drumit-render PRIVATE tools/render.cpp plugin/SampleFile.cpp)
+target_include_directories(drumit-render PRIVATE plugin)
 target_compile_options(drumit-render PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
 target_compile_definitions(drumit-render PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
 target_link_libraries(drumit-render PRIVATE drumit_core juce::juce_audio_formats juce::juce_recommended_config_flags

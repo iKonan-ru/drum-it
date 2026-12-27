@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Graphs.h"
+#include "LayerPanel.h"
 
 namespace drumit::ui
 {
@@ -21,21 +22,29 @@ private:
     std::vector<std::unique_ptr<Button>> buttons;
 };
 
-// Всё окно в точках макета 960x640 или 960x836; размер на экране задаёт Editor
-class Content final : public juce::Component, private juce::AsyncUpdater, private juce::Timer
+// что открыто снизу; порядок хранится в настройках окна
+enum class Panel { none, graphs, layers };
+
+// Всё окно в точках макета 960x640, 960x836 или 960x908; размер на экране задаёт Editor
+class Content final : public juce::Component, public juce::FileDragAndDropTarget, private juce::AsyncUpdater, private juce::Timer
 {
 public:
-    // onGraphs - открыть или закрыть графики, onScale - размер окна
-    Content (Processor&, bool graphs, std::function<void (bool)> onGraphs, std::function<void (float)> onScale,
+    // onPanel - сменилась панель, onScale - размер окна
+    Content (Processor&, Panel, std::function<void (Panel)> onPanel, std::function<void (float)> onScale,
              std::function<float()> scale);
     ~Content() override;
 
-    static int heightWith (bool graphs) { return graphs ? 836 : 640; }
-    // графики видны только после выбора режима
-    int wantedHeight() const { return heightWith (graphsOn && mode > 0); }
+    // панель, которую можно показать в этом режиме: до выбора режима - никакой, вместо Layer - графики
+    Panel shownPanel() const { return mode == 0 ? Panel::none : panel == Panel::layers && ! hasLayers (mode) ? Panel::graphs : panel; }
+    int wantedHeight() const { return 640 + (shownPanel() == Panel::graphs ? 196 : shownPanel() == Panel::layers ? LayerPanel::height : 0); }
 
     void update (float seconds);
     void paint (juce::Graphics&) override;
+
+    bool isInterestedInFileDrag (const juce::StringArray&) override;
+    void fileDragMove (const juce::StringArray&, int x, int y) override;
+    void fileDragExit (const juce::StringArray&) override;
+    void filesDropped (const juce::StringArray&, int x, int y) override;
 
 private:
     struct Label
@@ -53,7 +62,12 @@ private:
     void addCommon();
     void addMode();
     void addPicker();
-    void addQuality (juce::Component& parent, int x, int y, bool panel);
+    void addLayerRow();
+    void toggle (Panel);
+    // slot -1 - первый свободный
+    void addFiles (const juce::Array<juce::File>&, int slot);
+    void chooseFile (int slot);
+    void showProblem (const juce::String& title, const juce::StringArray& lines, int retrySlot);
     void refresh(); // состояния кнопок и гашение
     void openModes();
     void openMenu();
@@ -71,8 +85,8 @@ private:
     Processor& processor;
     juce::AudioProcessorValueTreeState& state;
     int mode = 0;
-    bool graphsOn;
-    std::function<void (bool)> onGraphs;
+    Panel panel;
+    std::function<void (Panel)> onPanel;
     std::function<void (float)> onScale;
     std::function<float()> currentScale;
 
@@ -88,6 +102,12 @@ private:
     Meter* outputMeter = nullptr;
     Meter* reductionMeter = nullptr;
     std::unique_ptr<Graphs> graphs;
+    std::unique_ptr<LayerPanel> layers;
+    Button* layerButton = nullptr;
+    // лампы слотов: 0 - пусто или заглушен, 1 - готов, 2 - только что прозвучал
+    std::array<int, LayerSettings::slots> lamps {}, plays {};
+    std::array<float, LayerSettings::slots> flash {};
+    std::unique_ptr<juce::FileChooser> chooser;
     std::unique_ptr<Overlay> overlay;
     juce::String gainText;
     Settings shown;

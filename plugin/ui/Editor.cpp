@@ -81,9 +81,9 @@ void Overlay::mouseDown (const juce::MouseEvent& e)
 
 // ---------------------------------------------------------------------------------------------
 
-Content::Content (Processor& p, bool g, std::function<void (bool)> graphsChanged, std::function<void (float)> scaleChanged,
+Content::Content (Processor& p, Panel start, std::function<void (Panel)> panelChanged, std::function<void (float)> scaleChanged,
                   std::function<float()> scale)
-    : processor (p), state (p.parameters()), graphsOn (g), onGraphs (std::move (graphsChanged)), onScale (std::move (scaleChanged)),
+    : processor (p), state (p.parameters()), panel (start), onPanel (std::move (panelChanged)), onScale (std::move (scaleChanged)),
       currentScale (std::move (scale))
 {
     modeWatch = std::make_unique<juce::ParameterAttachment> (parameter (id::mode), [this] (float) { triggerAsyncUpdate(); });
@@ -165,6 +165,8 @@ void Content::handleAsyncUpdate()
 {
     overlay.reset();
     graphs.reset();
+    layers.reset();
+    layerButton = nullptr;
     toggles.clear();
     main.clear();
     characters.clear();
@@ -179,7 +181,7 @@ void Content::handleAsyncUpdate()
     mode > 0 ? addMode() : addPicker();
     setSize (Artwork::width, wantedHeight());
     refresh();
-    onGraphs (graphsOn);
+    onPanel (panel);
     repaint();
 }
 
@@ -240,12 +242,9 @@ void Content::addMode()
     const auto title = modeNames()[mode - 1];
 
     auto& graphButton = add<Button> ({ 690, 12, 38, 38 }, "Graphs", Button::icon (Icon::graph, 22));
-    graphButton.setToggleState (graphsOn, juce::dontSendNotification);
+    graphButton.setToggleState (shownPanel() == Panel::graphs, juce::dontSendNotification);
     graphButton.setTooltip (ru ("Graphs\nПоследний удар до и после, спектр и кривая тона."));
-    graphButton.onClick = [this] {
-        graphsOn = ! graphsOn;
-        triggerAsyncUpdate();
-    };
+    graphButton.onClick = [this] { toggle (Panel::graphs); };
 
     const auto icon = static_cast<Icon> (mode - 1);
     add<Button> ({ 30, 74, 252, 56 }, "Mode",
@@ -312,17 +311,22 @@ void Content::addMode()
     reductionMeter = &add<Meter> ({ 896, 174, 18, 294 }, Meter::Kind::reduction);
     reductionMeter->setTooltip (ru ("GR\nСколько сейчас убирает компрессор, а без него - приглушение резких частот. Весь столбик - 12 dB."));
     labels.push_back ({ "GR", 905, 493, 12.5f });
-    labels.push_back ({ "Quality", 330, 572, 17, colour::dim });
-    for (int i = 0; i < 2; ++i)
+    if (hasLayers (mode))
+        addLayerRow();
+    else
     {
-        auto& button = add<Button> (i == 0 ? juce::Rectangle<int> (374, 550, 96, 34) : juce::Rectangle<int> (474, 550, 60, 34),
-                                    i == 0 ? "Standard" : "High", Button::word (i == 0 ? "Standard" : "High", 17));
-        button.setTooltip (ru ("Quality\nHigh точнее считает насыщение и контроль пиков, но больше нагружает процессор."));
-        button.onClick = [this, i] { setChoice (id::quality, i); };
-        qualities.emplace_back (&button, i);
+        labels.push_back ({ "Quality", 330, 572, 17, colour::dim });
+        for (int i = 0; i < 2; ++i)
+        {
+            auto& button = add<Button> (i == 0 ? juce::Rectangle<int> (374, 550, 96, 34) : juce::Rectangle<int> (474, 550, 60, 34),
+                                        i == 0 ? "Standard" : "High", Button::word (i == 0 ? "Standard" : "High", 17));
+            button.setTooltip (ru ("Quality\nHigh точнее считает насыщение и контроль пиков, но больше нагружает процессор."));
+            button.onClick = [this, i] { setChoice (id::quality, i); };
+            qualities.emplace_back (&button, i);
+        }
     }
 
-    if (graphsOn)
+    if (shownPanel() == Panel::graphs)
     {
         graphs = std::make_unique<Graphs> (processor);
         addAndMakeVisible (*graphs);
@@ -341,6 +345,177 @@ void Content::addMode()
             }
         graphs->setNodes (std::move (nodes));
     }
+    else if (shownPanel() == Panel::layers)
+    {
+        layers = std::make_unique<LayerPanel> (processor, mode, [this] (int slot) { chooseFile (slot); });
+        addAndMakeVisible (*layers);
+        layers->setTopLeftPosition (0, 640);
+    }
+}
+
+void Content::toggle (Panel wanted)
+{
+    panel = shownPanel() == wanted ? Panel::none : wanted;
+    triggerAsyncUpdate();
+}
+
+// Kick и Snare: на месте Quality - сэмплы; Quality остаётся в меню по логотипу
+void Content::addLayerRow()
+{
+    const bool open = shownPanel() == Panel::layers;
+    layerButton = &add<Button> ({ 262, 546, 184, 40 }, "Layer", [this, open] (juce::Graphics& g, juce::Rectangle<float>, bool, bool over) {
+        const auto tint = over ? juce::Colours::white : colour::ink;
+        drawIcon (g, open ? Icon::up : Icon::down, { 8, 13, 14, 14 }, tint);
+        drawText (g, "Layer", 34, 26, 18, tint, juce::Justification::centredLeft);
+        for (size_t i = 0; i < lamps.size(); ++i)
+        {
+            const juce::Rectangle<float> lamp (101.0f + 24.0f * static_cast<float> (i), 15.5f, 9.0f, 9.0f);
+            if (lamps[i] > 0)
+                for (const float spread : { 5.0f, 3.5f, 2.0f })
+                {
+                    g.setColour (colour::glow.withAlpha (lamps[i] == 2 ? 0.2f : 0.1f));
+                    g.fillEllipse (lamp.expanded (spread));
+                }
+            g.setColour (juce::Colour (0xff110e0c));
+            g.fillEllipse (lamp.expanded (1.5f));
+            g.setColour (lamps[i] == 2 ? juce::Colour (0xfffff3da) : lamps[i] == 1 ? colour::gold : juce::Colour (0xff5f5650));
+            g.fillEllipse (lamp);
+        }
+    });
+    layerButton->setTooltip (ru ("Layer\nСэмплы под живым звуком. Лампы - занятые слоты, вспышка - сэмпл прозвучал."));
+    layerButton->onClick = [this] { toggle (Panel::layers); };
+    for (int i = 0; i < LayerSettings::slots; ++i)
+        plays[static_cast<size_t> (i)] = processor.engine().layersOf (static_cast<Mode> (mode)).plays (i);
+    flash = {};
+
+    const auto name = modeId (mode, "Layer");
+    const auto text = ru ("Общая громкость сэмплов под живым звуком.");
+    add<Fader> ({ 452, 551, 96, 30 }, parameter (name), "Layer", text);
+    addNumber (name, "Layer", text, 594, 572, 16, 84);
+}
+
+// ---------------------------------------------------------------------------------------------
+
+bool Content::isInterestedInFileDrag (const juce::StringArray& files)
+{
+    return hasLayers (mode) && overlay == nullptr
+           && std::any_of (files.begin(), files.end(), [] (const auto& name) { return name.endsWithIgnoreCase (".wav"); });
+}
+
+void Content::fileDragMove (const juce::StringArray&, int, int y)
+{
+    if (layers != nullptr)
+        layers->setTarget (LayerPanel::rowAt ({ 0, y - 640 }));
+}
+
+void Content::fileDragExit (const juce::StringArray&)
+{
+    if (layers != nullptr)
+        layers->setTarget (-1);
+}
+
+void Content::filesDropped (const juce::StringArray& names, int, int y)
+{
+    fileDragExit (names);
+    juce::Array<juce::File> files;
+    for (const auto& name : names)
+        files.add (juce::File (name));
+    addFiles (files, layers == nullptr ? -1 : LayerPanel::rowAt ({ 0, y - 640 }));
+}
+
+void Content::addFiles (const juce::Array<juce::File>& files, int slot)
+{
+    juce::StringArray problems;
+    int extra = 0, broken = -1;
+    for (const auto& file : files)
+    {
+        // первый файл - в выбранную строку, остальные - по свободным слотам
+        int place = std::exchange (slot, -1);
+        for (int i = 0; place < 0 && i < LayerSettings::slots; ++i)
+            if (processor.samples.slot (mode, i).file == nullptr)
+                place = i;
+        if (place < 0)
+        {
+            ++extra;
+            continue;
+        }
+        juce::String error;
+        if (auto sample = SampleFile::read (file, error))
+        {
+            // новый сэмпл в пустом слоте начинает с исходных настроек
+            if (processor.samples.slot (mode, place).file == nullptr && ! processor.samples.canUndo (mode, place))
+                for (const char* part : { "Level", "Pitch", "Offset", "Invert", "Mute" })
+                {
+                    auto& target = parameter (layerId (mode, place, part));
+                    target.setValueNotifyingHost (target.getDefaultValue());
+                }
+            processor.samples.set (mode, place, std::move (sample));
+        }
+        else
+        {
+            problems.add (file.getFileName() + ": " + error);
+            broken = place;
+        }
+    }
+    if (extra > 0)
+        problems.add ("All 3 slots are in use. Files not added: " + juce::String (extra) + ".");
+
+    if (panel != Panel::layers)
+        toggle (Panel::layers);
+    if (! problems.isEmpty())
+        // панель может ещё перестраиваться, а это закрыло бы сообщение
+        juce::MessageManager::callAsync ([self = juce::Component::SafePointer<Content> (this), problems, broken] {
+            if (self != nullptr)
+                self->showProblem ("Unable to load WAV", problems, broken);
+        });
+}
+
+void Content::chooseFile (int slot)
+{
+    chooser = std::make_unique<juce::FileChooser> ("Choose WAV", juce::File(), "*.wav");
+    chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles
+                              | juce::FileBrowserComponent::canSelectMultipleItems,
+                          [self = juce::Component::SafePointer<Content> (this), slot] (const juce::FileChooser& done) {
+                              if (self != nullptr && hasLayers (self->mode) && ! done.getResults().isEmpty())
+                                  self->addFiles (done.getResults(), slot);
+                          });
+}
+
+void Content::showProblem (const juce::String& title, const juce::StringArray& lines, int retrySlot)
+{
+    const int height = 142 + 22 * lines.size();
+    overlay = std::make_unique<Overlay> (juce::Rectangle<int> (230, 220, 500, height), [this] { closeMenu(); });
+    const auto word = [] (const juce::String& text) {
+        return std::make_unique<Button> (text, [text] (juce::Graphics& g, juce::Rectangle<float> area, bool, bool over) {
+            g.setColour (juce::Colour (over ? 0xff4a3824 : 0xff39322e));
+            g.fillRoundedRectangle (area, 5.0f);
+            g.setColour (colour::ink);
+            g.setFont (font (15, Weight::regular));
+            g.drawText (text, area, juce::Justification::centred, false);
+        });
+    };
+    auto close = word ("Close");
+    close->onClick = [this] { closeMenu(); };
+    overlay->addButton (std::move (close), { 24, height - 58, 90, 36 });
+    if (retrySlot >= 0)
+    {
+        auto again = word ("Choose another file");
+        again->onClick = [this, retrySlot] {
+            closeMenu();
+            chooseFile (retrySlot);
+        };
+        overlay->addButton (std::move (again), { 124, height - 58, 180, 36 });
+    }
+    overlay->onPaint = [title, lines] (juce::Graphics& g) {
+        drawText (g, title, 24, 41, 20, colour::ink, juce::Justification::centredLeft);
+        g.setColour (colour::dim);
+        g.setFont (font (14, Weight::regular));
+        for (int i = 0; i < lines.size(); ++i)
+            g.drawText (lines[i], juce::Rectangle<float> (24.0f, 58.0f + 22.0f * static_cast<float> (i), 452.0f, 22.0f),
+                        juce::Justification::centredLeft, true);
+    };
+    addAndMakeVisible (*overlay);
+    overlay->setBounds (getLocalBounds());
 }
 
 // первый запуск: пока режим не выбран, звук проходит без изменений
@@ -480,7 +655,7 @@ void Content::update (float seconds)
 
     const float hit = processor.engine().hitLevelDb();
     inputMeter->setTooltip (ru ("In\nПики на входе после Input. Красная лампа - выше 0 dBFS, щелчок её гасит.")
-                            + (hit == 0.0f ? juce::String() : ru (" Обычный удар на дорожке ") + withMinus (juce::String (hit, 0)) + ru (" dBFS, обработка подстроена под него.")));
+                            + (juce::exactlyEqual (hit, 0.0f) ? juce::String() : ru (" Обычный удар на дорожке ") + withMinus (juce::String (hit, 0)) + ru (" dBFS, обработка подстроена под него.")));
     if (reductionMeter != nullptr)
         reductionMeter->update (processor.engine().reductionDb(), seconds);
 
@@ -500,6 +675,23 @@ void Content::update (float seconds)
     }
     if (graphs != nullptr)
         graphs->update (seconds);
+    if (layers != nullptr)
+        layers->update();
+    if (layerButton != nullptr)
+    {
+        const auto& player = processor.engine().layersOf (static_cast<Mode> (mode));
+        const auto& slots = now.layers.slot;
+        const bool anySolo = std::any_of (slots.begin(), slots.end(), [] (const auto& s) { return s.solo && ! s.mute; });
+        for (size_t i = 0; i < lamps.size(); ++i)
+        {
+            const int count = player.plays (static_cast<int> (i));
+            flash[i] = std::exchange (plays[i], count) != count ? 0.11f : juce::jmax (0.0f, flash[i] - seconds);
+            const bool ready = processor.samples.slot (mode, static_cast<int> (i)).file != nullptr && ! slots[i].mute && (! anySolo || slots[i].solo);
+            const int lamp = flash[i] > 0.0f ? 2 : ready ? 1 : 0;
+            if (std::exchange (lamps[i], lamp) != lamp)
+                layerButton->repaint();
+        }
+    }
 }
 
 void Content::timerCallback()
@@ -564,10 +756,12 @@ Editor::Editor (Processor& p) : juce::AudioProcessorEditor (p), options (options
     setOpaque (true);
     const float start = juce::jlimit (0.75f, 2.0f, static_cast<float> (options.getDoubleValue ("scale", 1.0)));
 
+    // до панели Layer хранилось только "графики открыты"
+    const int open = options.getIntValue ("panel", options.getBoolValue ("graphs", true) ? 1 : 0);
     content = std::make_unique<Content> (
-        p, options.getBoolValue ("graphs", true),
-        [this] (bool graphs) {
-            options.setValue ("graphs", graphs);
+        p, static_cast<Panel> (juce::jlimit (0, 2, open)),
+        [this] (Panel panel) {
+            options.setValue ("panel", static_cast<int> (panel));
             if (content != nullptr && content->getHeight() != shownHeight)
                 fit (scale());
         },

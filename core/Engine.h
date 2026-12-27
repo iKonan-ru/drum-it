@@ -7,11 +7,13 @@
 #include "AutoGain.h"
 #include "Dynamics.h"
 #include "HitLevel.h"
+#include "Layers.h"
 #include "Ramp.h"
 #include "Settings.h"
 #include "Shaper.h"
 #include "Space.h"
 #include "Tone.h"
+#include "Trigger.h"
 
 namespace drumit
 {
@@ -42,12 +44,18 @@ public:
     // наибольшее подавление за последний блок, дБ
     float reductionDb() const { return shownReduction.load (std::memory_order_relaxed); }
 
+    // проигрыватель сэмплов режима Kick или Snare
+    Layers& layersOf (Mode mode) { return players[mode == Mode::snare ? 1 : 0]; }
+    const Layers& layersOf (Mode mode) const { return players[mode == Mode::snare ? 1 : 0]; }
+
 private:
     void control (bool switching);
     void follow();
+    void launch (const Trigger::Hit& hit);
 
     double rate = 0.0;
     std::array<std::vector<float>, maxChannels> history;
+    std::array<std::vector<float>, maxChannels> added; // сэмплы: Auto Gain сравнивает с ними же
     std::vector<float> levels; // множители выравнивания: на выходе вычитается ровно то, что прибавлено
     int mask = 0, writeAt = 0;
     int delay = 0, nextDelay = 0;
@@ -59,6 +67,8 @@ private:
     Space space;
     AutoGain autoGain;
     HitLevel hitLevel;
+    Trigger trigger;
+    std::array<Layers, 2> players;
     float levelDb = 0.0f, level = 1.0f, levelGoal = 1.0f, levelStep = 0.0f;
     Ramp gainRamp;
     std::atomic<float> shownGain { 0.0f }, restoredGain { 0.0f };
