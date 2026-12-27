@@ -1,8 +1,12 @@
-# Сборка и проверка на Windows и macOS. Запуск вручную, а не на каждый коммит: в закрытом
-# репозитории минуты ограничены, и macOS расходует их в 10 раз быстрее Linux.
+# Сборка и проверка на Windows и macOS: вручную или отправкой в ветку check
+# (git push origin main:check). Не на каждый коммит: в закрытом репозитории минуты ограничены, и
+# macOS расходует их в 10 раз быстрее Linux.
 name: build
 
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+  push:
+    branches: [check]
 
 permissions:
   contents: read

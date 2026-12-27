@@ -17,4 +17,4 @@ cmake --build build --config Release --parallel
 ```
 
 Плагин - `build/DrumIT_artefacts/Release/VST3/DrumIT.vst3`. Проверки перед коммитом - `tools/check.sh`,
-сборка и проверка на Windows и macOS - workflow `build`, запускается вручную.
+сборка и проверка на Windows и macOS - workflow `build`: `git push origin main:check`.
