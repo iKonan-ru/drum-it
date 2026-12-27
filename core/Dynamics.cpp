@@ -318,6 +318,8 @@ void Dynamics::prepare (double sampleRate)
     rate = sampleRate;
     onsets.prepare (sampleRate);
     transient.prepare (sampleRate);
+    kickTone.prepare (sampleRate);
+    tomBalance.prepare (sampleRate);
     main.prepare (sampleRate);
     for (auto& band : bands)
         band.prepare (sampleRate);
@@ -330,6 +332,8 @@ void Dynamics::reset()
 {
     onsets.reset();
     transient.reset();
+    kickTone.reset();
+    tomBalance.reset();
     main.reset();
     for (auto& band : bands)
         band.reset();
@@ -347,7 +351,12 @@ void Dynamics::update (const Settings& settings, int lookahead, int controlStep)
     if (restart)
     {
         if (mode != settings.mode)
+        {
             reset();
+            tomBalance.forget();
+            for (auto& band : bands)
+                band.restart();
+        }
         mode = settings.mode;
         topSplit.set (Shape::highPass, rate, 3000.0, 0.7, 0.0, 0);
         parallelTop.set (Shape::lowPass, rate, 7500.0, 0.7, 0.0, 0);
@@ -371,6 +380,11 @@ void Dynamics::update (const Settings& settings, int lookahead, int controlStep)
         tailDb = std::min (tailDb, 1.0f);
     transient.set (d.zones, attackDb, tailDb, lookahead, restart);
 
+    if (mode == Mode::kick)
+        kickTone.update (settings.adaptiveEq, controlStep, restart);
+    else if (mode == Mode::toms)
+        tomBalance.update (settings, attackDb, restart);
+
     // динамический EQ; у хэта и оверхедов предел задают Softness и Smooth
     std::array<float, 2> limits { d.bandLimit[0][character], d.bandLimit[1][character] };
     if (mode == Mode::hiHat)
@@ -393,6 +407,8 @@ void Dynamics::update (const Settings& settings, int lookahead, int controlStep)
     {
         auto bandSetup = d.bands[i];
         bandSetup.limitDb = limits[i];
+        if (mode == Mode::kick && i == 0)
+            bandSetup.hz = kickTone.mudHz();
         bands[i].set (bandSetup);
     }
     bandsFrom = d.bandsFrom;
@@ -459,6 +475,8 @@ void Dynamics::process (const float* key, float* frame, int channels)
     const bool onset = onsets.process (key, channels);
     trackIntervals (onset);
     transient.next (onset);
+    if (mode == Mode::kick)
+        kickTone.process (key, channels, onset);
 
     // у хэта сначала смягчается верх атаки, у остальных полоса слушает нетронутый сигнал
     if (topOnly)
@@ -469,8 +487,17 @@ void Dynamics::process (const float* key, float* frame, int channels)
     for (auto& band : bands)
         band.process (frame, channels, allowed);
 
-    for (int c = 0; c < channels; ++c)
-        frame[c] *= topOnly ? transient.tail : transient.attack * transient.tail;
+    if (mode == Mode::toms)
+    {
+        for (int c = 0; c < channels; ++c)
+            frame[c] *= transient.attack;
+        tomBalance.process (key, frame, channels, onset, transient.sinceHit());
+        for (int c = 0; c < channels; ++c)
+            frame[c] *= transient.tail;
+    }
+    else
+        for (int c = 0; c < channels; ++c)
+            frame[c] *= topOnly ? transient.tail : transient.attack * transient.tail;
 
     const float gain = main.process (frame, channels);
     for (int c = 0; c < channels; ++c)

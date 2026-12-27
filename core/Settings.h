@@ -20,7 +20,8 @@ struct Settings
     float amount = 50.0f;
     std::array<float, 5> macros { 50.0f, 50.0f, 50.0f, 50.0f, 50.0f };
     int character = 0;
-    bool autoBalance = true;
+    bool autoBalance = true; // Toms
+    bool adaptiveEq = true;  // Kick
 };
 
 } // namespace drumit

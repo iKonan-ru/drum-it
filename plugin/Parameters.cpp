@@ -128,6 +128,7 @@ std::array<ModeValues, 9> modeValues (const juce::AudioProcessorValueTreeState& 
             values.macros[m] = value (mode.macros[m].name);
         values.character = value ("Character");
         values.autoBalance = value ("Auto Balance");
+        values.adaptiveEq = value ("Adaptive EQ");
     }
 
     return result;

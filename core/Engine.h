@@ -32,6 +32,9 @@ public:
     // найденная автогромкость, дБ: показывается в окне и хранится в проекте; из любого потока
     float autoGainDb() const { return shownGain.load (std::memory_order_relaxed); }
     void restoreAutoGain (float db);
+    // найденный тон бочки, Гц; 0 - ещё нет
+    float kickToneHz() const { return shownTone.load (std::memory_order_relaxed); }
+    void restoreKickTone (float hz);
 
 private:
     void control (bool switching);
@@ -49,7 +52,8 @@ private:
     AutoGain autoGain;
     Ramp gainRamp;
     std::atomic<float> shownGain { 0.0f }, restoredGain { 0.0f };
-    std::atomic<bool> restoring { false };
+    std::atomic<float> shownTone { 0.0f }, restoredTone { 0.0f };
+    std::atomic<bool> restoring { false }, restoringTone { false };
     int lead = 0; // опережение детектора: обработка читает звук раньше, чем он выйдет
     int untilControl = 0;
     int filling = 0; // отсчётов до возврата обработки: новые линии задержки ещё пусты

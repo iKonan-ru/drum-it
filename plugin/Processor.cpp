@@ -8,6 +8,7 @@ namespace
 constexpr auto formatProperty = "format";
 constexpr int formatVersion = 1;
 constexpr auto autoGainProperty = "auto_gain_db";
+constexpr auto kickToneProperty = "kick_tone_hz";
 } // namespace
 
 Processor::Processor()
@@ -61,6 +62,8 @@ Settings Processor::settings() const
         now.character = juce::roundToInt (own.character->load());
     if (own.autoBalance != nullptr)
         now.autoBalance = own.autoBalance->load() >= 0.5f;
+    if (own.adaptiveEq != nullptr)
+        now.adaptiveEq = own.adaptiveEq->load() >= 0.5f;
 
     return now;
 }
@@ -100,8 +103,9 @@ void Processor::getStateInformation (juce::MemoryBlock& data)
 {
     auto tree = state.copyState();
     tree.setProperty (formatProperty, formatVersion, nullptr);
-    // найденная громкость: проект после открытия звучит так же, а не подстраивается заново
+    // найденные громкость и тон бочки: проект после открытия звучит так же, а не подстраивается заново
     tree.setProperty (autoGainProperty, engine.autoGainDb(), nullptr);
+    tree.setProperty (kickToneProperty, engine.kickToneHz(), nullptr);
 
     if (const auto xml = tree.createXml())
         copyXmlToBinary (*xml, data);
@@ -117,6 +121,7 @@ void Processor::setStateInformation (const void* data, int size)
     const auto tree = juce::ValueTree::fromXml (*xml);
     state.replaceState (tree);
     engine.restoreAutoGain (static_cast<float> (tree.getProperty (autoGainProperty, 0.0f)));
+    engine.restoreKickTone (static_cast<float> (tree.getProperty (kickToneProperty, 0.0f)));
 }
 
 } // namespace drumit

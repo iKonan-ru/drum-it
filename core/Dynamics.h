@@ -6,8 +6,10 @@
 #include "Amount.h"
 #include "DynamicBand.h"
 #include "Filter.h"
+#include "KickTone.h"
 #include "Ramp.h"
 #include "Settings.h"
+#include "TomBalance.h"
 
 namespace drumit
 {
@@ -118,6 +120,7 @@ public:
     float reduction() const { return main.reduction(); }
     // доля сатурации 0...1
     static float saturation (const Settings& settings);
+    KickTone kickTone;
 
 private:
     void trackIntervals (bool onset);
@@ -129,6 +132,7 @@ private:
     Transient transient;
     std::array<DynamicBand, 2> bands; // приглушение гула, звона и резких частот
     double bandsFrom = 0.0;           // мс от начала удара
+    TomBalance tomBalance;
     Compressor main, parallel;
     Filter topSplit, parallelTop;
     Ramp share;

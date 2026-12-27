@@ -22,6 +22,8 @@ public:
 
     void prepare (double sampleRate);
     void reset();
+    // другой режим: полоса начинает заново; без этого частота движется плавно
+    void restart() { started = false; }
     void set (const Setup& setup);
     // allowed = false - полоса молчит, например на самой атаке рабочего
     void process (float* frame, int channels, bool allowed);

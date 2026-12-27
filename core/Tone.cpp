@@ -1,5 +1,7 @@
 #include "Tone.h"
 
+#include <utility>
+
 #include "Amount.h"
 
 namespace drumit
@@ -94,7 +96,7 @@ void Tone::reset()
     fresh = true;
 }
 
-void Tone::update (const Settings& settings)
+void Tone::update (const Settings& settings, double depthHz)
 {
     const auto& tone = toneOf (settings.mode);
     // смена режима меняет частоты полос: движок в этот момент заглушает обработанный сигнал
@@ -122,8 +124,10 @@ void Tone::update (const Settings& settings)
                                 settings.amount, -maxEqDb, maxEqDb);
 
         gains[i].set (db, steps, restart);
-        if (gains[i].next() || restart)
-            bands[i].set (band.shape, rate, band.hz, band.q, gains[i].now, restart ? 0 : controlStep);
+        const double wantedHz = mode == Mode::kick && i == 0 ? depthHz : band.hz;
+        const bool moved = std::exchange (hz[i], wantedHz) != wantedHz;
+        if (gains[i].next() || moved || restart)
+            bands[i].set (band.shape, rate, wantedHz, band.q, gains[i].now, restart ? 0 : controlStep);
     }
 
     // срез выходит на рабочую частоту к Amount 25%, а не подмешивается: иначе искажалась бы фаза

@@ -14,7 +14,8 @@ public:
     void prepare (double sampleRate);
     void reset();
     // раз в controlStep отсчётов от начала потока: результат не зависит от размера блока DAW
-    void update (const Settings& settings);
+    // depthHz - частота полки Depth у бочки
+    void update (const Settings& settings, double depthHz);
     // срез - до динамики, полосы и ширина - после неё
     void processCut (float* frame, int channels);
     void process (float* frame, int channels);
@@ -37,6 +38,7 @@ private:
     Filter cut;
     std::array<Filter, 2> bands;
     std::array<Smooth, 2> gains;
+    std::array<double, 2> hz {};
     Smooth cutHz;
     Ramp cutMix, side;
 };

@@ -39,9 +39,10 @@ void DynamicBand::reset()
 
 void DynamicBand::set (const Setup& next)
 {
-    if (! started || next.hz != setup.hz || next.q != setup.q)
-    {
+    if (! started || next.hz != setup.hz)
         band.set (Shape::bandPass, rate, next.hz, next.q, 0.0, 0);
+    if (! started)
+    {
         band.reset();
         bandStep = onePole (next.hz < 1000.0 ? 10.0 : 2.0, rate);
         usualKnown = false;

@@ -100,11 +100,21 @@ void Engine::restoreAutoGain (float db)
     restoring.store (true);
 }
 
+void Engine::restoreKickTone (float hz)
+{
+    shownTone.store (hz);
+    restoredTone.store (hz);
+    restoringTone.store (true);
+}
+
 void Engine::control (bool switching)
 {
     const Settings& settings = active;
-    tone.update (settings);
+    if (restoringTone.exchange (false))
+        dynamics.kickTone.restore (restoredTone.load());
     dynamics.update (settings, lead, Tone::controlStep);
+    tone.update (settings, dynamics.kickTone.depthHz());
+    shownTone.store (dynamics.kickTone.found(), std::memory_order_relaxed);
     saturation.set (saturates (settings.mode) ? Dynamics::saturation (settings) : 0.0f, settings.highQuality);
     peaks.set (limitsPeaks (settings.mode) ? std::min (settings.amount / 50.0f, 1.0f) : 0.0f, settings.highQuality);
 
@@ -140,7 +150,8 @@ void Engine::process (float* const* audio, int channels, int frames, const Setti
     if (fresh || active.mode == settings.mode)
     {
         const bool turned = active.amount != settings.amount || active.macros != settings.macros
-                            || active.character != settings.character || active.autoBalance != settings.autoBalance;
+                            || active.character != settings.character || active.autoBalance != settings.autoBalance
+                            || active.adaptiveEq != settings.adaptiveEq;
         if (turned && ! fresh)
             autoGain.hurry();
         active = settings;
