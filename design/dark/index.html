@@ -17,7 +17,9 @@ main{padding:22px 20px 48px}
 .w{position:relative;width:960px;height:640px;overflow:hidden;transform-origin:0 0;background:#2a2623 var(--body) 0 0/960px 908px no-repeat;user-select:none;-webkit-user-select:none;font-weight:var(--wt);letter-spacing:.02em}
 .w *{position:absolute;margin:0}
 .w button{font:inherit;color:inherit;letter-spacing:inherit;background:none;border:0;padding:0;cursor:pointer}
-.w :focus-visible{outline:1.5px solid #ffce7a;outline-offset:3px;border-radius:4px}
+.w :focus-visible{outline:1.5px solid #ffce7a;outline-offset:3px;border-radius:4px}.w .k:focus-visible{border-radius:50%}
+/* рамка только для клавиатуры: от мыши и касания её быть не должно */
+.w.mouse :focus,.w.mouse .nd:focus::after{outline:none!important}
 .w svg{overflow:visible;left:0;top:0}.i{fill:none;stroke:currentColor;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round}
 .h{left:24px;width:912px;height:1px;background:var(--rule)}.v{width:1px;background:var(--rule)}
 .t{white-space:nowrap;line-height:24px;height:24px}.c{transform:translateX(-50%)}
@@ -243,6 +245,7 @@ let tm,over=null;const tip=$('#tip');function hint(el,h,b){tip.innerHTML='';cons
 const hide=()=>{clearTimeout(tm);over=null;tip.style.opacity=0};
 const HB={by:['Bypass','Исходный звук без обработки, с той же задержкой.'],ad:['','Подстраивает обработку под тон ваших барабанов.'],ag:['Auto Gain','Держит громкость до и после близкой, чтобы сравнивать честно. Число - текущая поправка.'],link:['Link','Input вверх - Output на столько же вниз.']},phint=e=>{const p=P(e.dataset.id??e.dataset.sl);hint(e,p.n+': '+p.f(p.g()),p.h)};
 const SEL='.w [data-id],.w [data-sl]',put=(p,v)=>{p.s(Math.max(p.r[0],Math.min(p.r[1],v)));paint()};let g=null;
+addEventListener('pointerdown',()=>w.classList.add('mouse'),true);addEventListener('keydown',()=>w.classList.remove('mouse'),true);
 addEventListener('pointerdown',e=>{const k=e.target.closest(SEL);if(!k)return;e.preventDefault();const id=k.dataset.id??k.dataset.sl;if(S.mode=='Drum Bus'&&id=='1'&&cur().v[0]==0)return;k.focus({preventScroll:true});k.setPointerCapture(e.pointerId);g={k,id,x:e.clientX,y:e.clientY,h:k.dataset.sl!=null||k.classList.contains('wav')};if(k.dataset.sl!=null)slide(e);hide()});
 const slide=e=>{const r=g.k.getBoundingClientRect(),p=P(g.id);put(p,p.r[0]+(p.r[1]-p.r[0])*(e.clientX-r.left)/r.width)};
 addEventListener('pointermove',e=>{if(g){const p=P(g.id);if(g.k.dataset.sl!=null)slide(e);else{const d=(g.h?0:g.y-e.clientY)+(e.clientX-g.x);put(p,p.g()+d*(p.r[1]-p.r[0])/(e.shiftKey?1800:g.h?123*Z:200))}g.x=e.clientX;g.y=e.clientY;return}
