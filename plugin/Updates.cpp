@@ -3,7 +3,9 @@
 #include <juce_cryptography/juce_cryptography.h>
 
 #if JUCE_WINDOWS
+ #define NOMINMAX
  #include <windows.h>
+ #include <objbase.h>
  #include <shellapi.h>
 #elif JUCE_MAC
  #include <sys/xattr.h>
