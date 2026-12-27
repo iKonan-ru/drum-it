@@ -10,6 +10,12 @@ VST3-плагин для сведения барабанов: один экзе�
   `plugin/ui/` - окно.
 - `design/dark/index.html` - действующий макет окна; `design/render/dark.py` - сцена корпуса (Blender).
 
+## Установка
+
+Архивы для Windows и macOS - на странице [релизов](https://github.com/iKonan-ru/drum-it/releases), внутри
+INSTALL.txt. Дальше плагин обновляется сам: щелчок по логотипу, Check now. Пока выходят беты; что изменилось -
+в [CHANGELOG.md](CHANGELOG.md).
+
 ## Сборка
 
 Нужны CMake 3.24+ и Visual Studio 2022, Xcode 16 или GCC 13+. JUCE скачивается сама.
@@ -20,7 +26,7 @@ cmake --build build --config Release --parallel
 ```
 
 Плагин - `build/DrumIT_artefacts/Release/VST3/DrumIT.vst3`. Проверки перед коммитом - `tools/check.sh`,
-сборка и проверка на Windows и macOS - workflow `build`, на каждую отправку в `main`.
+сборка и проверка на Windows и macOS - workflow `build`, на каждую отправку в `main`. Релиз - `tools/release.sh`.
 
 Прогон WAV через обработку без DAW:
 

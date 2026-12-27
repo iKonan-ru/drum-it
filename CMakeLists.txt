@@ -6,7 +6,10 @@ set(CMAKE_OSX_DEPLOYMENT_TARGET 15.0 CACHE STRING "")
 # библиотека времени выполнения внутри плагина: на Windows ничего доустанавливать не нужно
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-project(DrumIT VERSION 0.1.0)
+# X.Y.Z или X.Y.Z-beta.N; меняет tools/release.sh. DAW показывает только числа
+set(DRUMIT_VERSION 1.0.0-beta.1)
+string(REGEX REPLACE "-.*" "" DRUMIT_NUMBERS "${DRUMIT_VERSION}")
+project(DrumIT VERSION ${DRUMIT_NUMBERS})
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -45,11 +48,12 @@ juce_add_binary_data(DrumITAssets HEADER_NAME BinaryData.h NAMESPACE BinaryData 
     plugin/assets/OpenSans-SemiBold.ttf)
 set_target_properties(DrumITAssets PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
-target_sources(DrumIT PRIVATE plugin/Parameters.cpp plugin/Processor.cpp plugin/SampleFile.cpp plugin/Samples.cpp
-    plugin/ui/Artwork.cpp plugin/ui/Controls.cpp plugin/ui/Editor.cpp plugin/ui/Graphs.cpp plugin/ui/LayerPanel.cpp
+target_sources(DrumIT PRIVATE plugin/Parameters.cpp plugin/Presets.cpp plugin/Processor.cpp plugin/SampleFile.cpp
+    plugin/Samples.cpp plugin/Updates.cpp plugin/ui/Artwork.cpp plugin/ui/Controls.cpp plugin/ui/Editor.cpp plugin/ui/Graphs.cpp plugin/ui/LayerPanel.cpp
     plugin/ui/Theme.cpp)
 # русские подсказки в исходниках
 target_compile_options(DrumIT PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+target_compile_definitions(DrumIT PRIVATE DRUMIT_VERSION="${DRUMIT_VERSION}")
 target_compile_definitions(DrumIT PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
@@ -59,6 +63,7 @@ target_link_libraries(DrumIT
         drumit_core
         DrumITAssets
         juce::juce_audio_utils
+        juce::juce_cryptography
         juce::juce_dsp
     PUBLIC
         juce::juce_recommended_config_flags

@@ -1,0 +1,17 @@
+Drum/IT для macOS 15 и новее (Apple Silicon)
+
+1. Закройте DAW.
+2. В Finder нажмите Shift+Command+G, введите
+   ~/Library/Audio/Plug-Ins/VST3
+   и скопируйте туда DrumIT.vst3. Прежнюю версию замените.
+3. Плагин не заверен Apple, поэтому macOS блокирует скачанный файл. Один раз выполните в Терминале:
+   xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/DrumIT.vst3
+4. Откройте DAW: плагин DrumIT производителя Miligany.
+
+Обновление: щелчок по логотипу Drum/IT в окне плагина, затем Check now. Терминал больше не нужен.
+Новая версия начинает работать после перезапуска DAW.
+
+Настройки и пресеты: ~/Library/Application Support/Miligany. Чтобы удалить плагин, удалите
+DrumIT.vst3.
+
+Исходный код и лицензия AGPL-3.0: https://github.com/iKonan-ru/drum-it

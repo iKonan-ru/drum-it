@@ -26,7 +26,8 @@ Processor::Processor()
       autoGain (*state.getRawParameterValue (id::autoGain)),
       quality (*state.getRawParameterValue (id::quality)),
       values (modeValues (state)),
-      samples (core, values, [this] { triggerAsyncUpdate(); })
+      samples (core, values, [this] { triggerAsyncUpdate(); }),
+      presets (state, samples, [this] (int loaded) { resetSolo (loaded); })
 {
     listen (true);
 }
@@ -46,6 +47,13 @@ void Processor::listen (bool on)
             names.add (layerId (layerMode, slot, "Pitch"));
     for (const auto& name : names)
         on ? state.addParameterListener (name, this) : state.removeParameterListener (name, this);
+}
+
+void Processor::resetSolo (int layerMode)
+{
+    if (hasLayers (layerMode))
+        for (int slot = 0; slot < LayerSettings::slots; ++slot)
+            solo (layerMode, slot).store (false);
 }
 
 bool Processor::isBusesLayoutSupported (const BusesLayout& layout) const
@@ -145,6 +153,7 @@ void Processor::getStateInformation (juce::MemoryBlock& data)
     tree.setProperty (autoGainProperty, core.autoGainDb(), nullptr);
     tree.setProperty (kickToneProperty, core.kickToneHz(), nullptr);
     tree.setProperty (hitLevelProperty, core.hitLevelDb(), nullptr);
+    presets.store (tree);
     tree.appendChild (samples.save(), nullptr);
 
     juce::MemoryOutputStream stream (data, false);
@@ -166,9 +175,9 @@ void Processor::setStateInformation (const void* data, int size)
     const auto sounds = tree.getChildWithName (Samples::treeType);
     tree.removeChild (sounds, nullptr);
     state.replaceState (tree);
-    for (auto& layerMode : solos)
-        for (auto& one : layerMode)
-            one.store (false);
+    for (const int layerMode : { 1, 2 })
+        resetSolo (layerMode);
+    presets.recall (tree);
     samples.restore (sounds);
     core.restoreAutoGain (static_cast<float> (tree.getProperty (autoGainProperty, 0.0f)));
     core.restoreKickTone (static_cast<float> (tree.getProperty (kickToneProperty, 0.0f)));

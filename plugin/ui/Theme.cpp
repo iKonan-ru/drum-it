@@ -85,6 +85,10 @@ const Drawing& drawing (Icon icon)
         add (24, "M3 6H21M9 6V3H15V6M5 6L6.5 21H17.5L19 6M10 10V17M14 10V17");
         add (24, "M12 4V20M4 12H20");
         add (24, "M9 5L4 10L9 15M4 10H14.5A5 5 0 0 1 14.5 20H9");
+        add (24, "M15 4L7 12L15 20");
+        add (24, "M9 4L17 12L9 20");
+        add (24, "M3 3H17L21 7V21H3ZM7 3V10H16V3M7 21V14H17V21");
+        add (24, "M4 20L5 15L16 4L20 8L9 19ZM13 7L17 11");
         return list;
     }();
     return all[static_cast<size_t> (icon)];

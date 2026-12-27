@@ -1,0 +1,71 @@
+# Релиз по тегу vX.Y.Z (стабильный) или vX.Y.Z-beta.N (бета, пре-релиз): те же сборка и проверки, что
+# на каждую отправку в main, затем релиз на GitHub с текстом раздела версии из CHANGELOG.md.
+# Имена архивов не менять: по ним плагин находит обновление (plugin/Updates.cpp).
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      pre: ${{ steps.v.outputs.pre }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: версия из тега
+        id: v
+        run: |
+          ver="${GITHUB_REF_NAME#v}"
+          echo "$ver" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$' || { echo "тег $GITHUB_REF_NAME: нужен vX.Y.Z или vX.Y.Z-beta.N"; exit 1; }
+          grep -qxF "set(DRUMIT_VERSION $ver)" CMakeLists.txt || { echo "в CMakeLists.txt другая версия"; exit 1; }
+          case "$ver" in *-*) echo "pre=true" >> "$GITHUB_OUTPUT" ;; *) echo "pre=false" >> "$GITHUB_OUTPUT" ;; esac
+          # текст релиза - раздел версии из CHANGELOG.md (до следующего "## ")
+          awk -v v="$ver" '$0 ~ "^## " { if (on) exit; if (index($0, "## " v " ") == 1 || $0 == "## " v) { on = 1; next } } on' CHANGELOG.md > notes.md
+          grep -q '[^[:space:]]' notes.md || { echo "в CHANGELOG.md нет раздела ## $ver"; exit 1; }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: notes.md
+          archive: false
+          retention-days: 1
+
+  build:
+    needs: version
+    uses: ./.github/workflows/build.yml
+
+  release:
+    needs: [version, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: rel
+          merge-multiple: true
+          skip-decompress: true
+      - name: суммы
+        run: |
+          mv rel/notes.md .
+          cd rel
+          sha256sum DrumIT-Windows.zip DrumIT-macOS.zip > SHA256SUMS
+          cat SHA256SUMS
+      - name: происхождение файлов
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: rel/*.zip
+      # черновик открывается, когда все файлы на месте: плагин не увидит половину релиза
+      - name: релиз на GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" rel/* --draft --title "$GITHUB_REF_NAME" --notes-file notes.md \
+            --prerelease=${{ needs.version.outputs.pre }} --verify-tag
+          gh release edit "$GITHUB_REF_NAME" --draft=false

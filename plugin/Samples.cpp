@@ -111,7 +111,7 @@ void Samples::undo (int mode, int index)
 
 void Samples::audition (int mode, int index) { engine.layersOf (static_cast<Mode> (mode)).audition (index); }
 
-juce::ValueTree Samples::save() const
+juce::ValueTree Samples::save (int only) const
 {
     const juce::ScopedLock scope (lock);
     juce::ValueTree tree (treeType), files (filesType);
@@ -120,7 +120,7 @@ juce::ValueTree Samples::save() const
         for (int i = 0; i < LayerSettings::slots; ++i)
         {
             const auto& now = place (mode, i).now;
-            if (now.file == nullptr)
+            if (now.file == nullptr || (only != 0 && only != mode))
                 continue;
             const auto found = std::find_if (stored.begin(), stored.end(), [&] (const auto* bytes) { return *bytes == now.file->bytes; });
             const auto number = static_cast<int> (found - stored.begin());
@@ -136,7 +136,7 @@ juce::ValueTree Samples::save() const
     return tree;
 }
 
-void Samples::restore (const juce::ValueTree& tree)
+void Samples::restore (const juce::ValueTree& tree, int only)
 {
     decltype (places) loaded;
     const auto files = tree.getChildWithName (filesType);
@@ -161,6 +161,8 @@ void Samples::restore (const juce::ValueTree& tree)
         for (size_t m = 0; m < places.size(); ++m)
             for (size_t i = 0; i < places[m].size(); ++i)
             {
+                if (only != 0 && static_cast<size_t> (only - 1) != m)
+                    continue;
                 places[m][i].now = loaded[m][i].now;
                 places[m][i].before = {};
                 places[m][i].replaced = false;

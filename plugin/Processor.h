@@ -5,7 +5,8 @@
 #include "Engine.h"
 #include "Monitor.h"
 #include "Parameters.h"
-#include "Samples.h"
+#include "Presets.h"
+#include "Updates.h"
 
 namespace drumit
 {
@@ -52,6 +53,7 @@ public:
 
 private:
     void listen (bool on);
+    void resetSolo (int layerMode);
     void parameterChanged (const juce::String&, float) override;
     void handleAsyncUpdate() override;
 
@@ -68,9 +70,10 @@ private:
 
 public:
     Samples samples;
+    Presets presets;
+    juce::SharedResourcePointer<Updates> updates;
 
 private:
-
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Processor)
 };
 

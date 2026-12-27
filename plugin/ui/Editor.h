@@ -11,15 +11,16 @@ class Overlay final : public juce::Component
 {
 public:
     Overlay (juce::Rectangle<int> panel, std::function<void()> close);
-    void addButton (std::unique_ptr<Button>, juce::Rectangle<int> inPanel);
+    void addItem (std::unique_ptr<juce::Component>, juce::Rectangle<int> inPanel);
     std::function<void (juce::Graphics&)> onPaint; // надписи, координаты - от угла панели
+    bool aboutUpdate = false;                      // перерисовать при смене состояния обновления
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
 
 private:
     juce::Rectangle<int> panel;
     std::function<void()> close;
-    std::vector<std::unique_ptr<Button>> buttons;
+    std::vector<std::unique_ptr<juce::Component>> items;
 };
 
 // что открыто снизу; порядок хранится в настройках окна
@@ -67,7 +68,19 @@ private:
     // slot -1 - первый свободный
     void addFiles (const juce::Array<juce::File>&, int slot);
     void chooseFile (int slot);
-    void showProblem (const juce::String& title, const juce::StringArray& lines, int retrySlot);
+    // последняя кнопка - главная; окно закрывается перед действием
+    using Actions = std::vector<std::pair<juce::String, std::function<void()>>>;
+    void showDialog (const juce::String& title, const juce::StringArray& lines, Actions);
+    void addActions (Actions, int width, int y);
+    void open (std::unique_ptr<Overlay>);
+    void addPresets();
+    void openPresets();
+    // file пуст - сохранить текущие настройки, иначе - переименовать пресет
+    void openPresetName (int presetMode, const juce::File& file);
+    void loadPreset (const juce::File&);
+    void stepPreset (int by);
+    void openUpdate();
+    static bool updateWaits (Updates::Stage stage) { return stage == Updates::Stage::found || stage == Updates::Stage::installed || stage == Updates::Stage::manual; }
     void refresh(); // состояния кнопок и гашение
     void openModes();
     void openMenu();
@@ -108,6 +121,11 @@ private:
     std::array<int, LayerSettings::slots> lamps {}, plays {};
     std::array<float, LayerSettings::slots> flash {};
     std::unique_ptr<juce::FileChooser> chooser;
+    int updateChange = -1;
+    bool updateReady = false; // огонёк у логотипа
+    Button* logo = nullptr;
+    Button* presetName = nullptr;
+    juce::String shownPreset;
     std::unique_ptr<Overlay> overlay;
     juce::String gainText;
     Settings shown;

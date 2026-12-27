@@ -1,8 +1,9 @@
-# Сборка и проверка на Windows и macOS: на каждую отправку в main или вручную.
+# Сборка и проверка на Windows и macOS: на каждую отправку в main, вручную и перед релизом (release.yml).
 name: build
 
 on:
   workflow_dispatch:
+  workflow_call:
   push:
     branches: [main]
     paths-ignore: ['docs/**', 'design/**', '**.md']
@@ -67,11 +68,17 @@ jobs:
       # архив делается здесь: выгрузка теряет права на запуск внутри плагина для macOS
       - name: архив
         run: |
-          cd build/DrumIT_artefacts/Release/VST3
+          mkdir pack
+          mv build/DrumIT_artefacts/Release/VST3/DrumIT.vst3 pack/
+          cp LICENSE pack/LICENSE.txt
+          cp "deploy/INSTALL-${{ matrix.name }}.txt" pack/INSTALL.txt
           if [ "${{ matrix.name }}" = macOS ]; then
-            ditto -ck --keepParent DrumIT.vst3 "$GITHUB_WORKSPACE/DrumIT-macOS.zip"
+            ditto -ck --norsrc --noextattr pack DrumIT-macOS.zip
+            # подпись должна пережить архив: этот же файл ставит и обновление из плагина
+            ditto -xk DrumIT-macOS.zip unpacked
+            codesign --verify --deep --strict --verbose=2 unpacked/DrumIT.vst3
           else
-            7z a -bso0 "$GITHUB_WORKSPACE/DrumIT-Windows.zip" DrumIT.vst3
+            (cd pack && 7z a -bso0 ../DrumIT-Windows.zip .)
           fi
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

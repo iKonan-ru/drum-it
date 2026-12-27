@@ -36,8 +36,9 @@ public:
     // хвост для DAW, секунды
     double longest() const { return tail.load(); }
 
-    juce::ValueTree save() const;
-    void restore (const juce::ValueTree&);
+    // only - один режим, 0 - оба
+    juce::ValueTree save (int only = 0) const;
+    void restore (const juce::ValueTree&, int only = 0);
 
 private:
     struct Place

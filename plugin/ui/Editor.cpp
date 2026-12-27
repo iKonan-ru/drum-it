@@ -29,14 +29,21 @@ const char* hintOf (int mode, int macro)
     return list[static_cast<size_t> (mode - 1)][static_cast<size_t> (macro)];
 }
 
-juce::PropertiesFile::Options optionsPlace()
+// кнопка окна сообщений; главная - золотая
+Button::Paint pill (const juce::String& text, bool primary = false)
 {
-    juce::PropertiesFile::Options place;
-    place.applicationName = "DrumIT";
-    place.folderName = "Miligany";
-    place.filenameSuffix = ".settings";
-    place.osxLibrarySubFolder = "Application Support";
-    return place;
+    return [text, primary] (juce::Graphics& g, juce::Rectangle<float> area, bool chosen, bool over) {
+        g.setColour (primary ? colour::gold.withMultipliedBrightness (over ? 1.0f : 0.94f) : juce::Colour (over ? 0xff4a3824 : 0xff39322e));
+        g.fillRoundedRectangle (area, 5.0f);
+        if (chosen)
+        {
+            g.setColour (colour::gold);
+            g.drawRoundedRectangle (area.reduced (0.5f), 5.0f, 1.0f);
+        }
+        g.setColour (primary ? juce::Colour (0xff241b10) : chosen ? colour::gold : colour::ink);
+        g.setFont (font (15, Weight::regular));
+        g.drawText (text, area, juce::Justification::centred, false);
+    };
 }
 
 juce::Rectangle<int> around (float x, float y, int width) { return { juce::roundToInt (x) - width / 2, juce::roundToInt (y) - 17, width, 24 }; }
@@ -46,11 +53,11 @@ juce::Rectangle<int> around (float x, float y, int width) { return { juce::round
 
 Overlay::Overlay (juce::Rectangle<int> p, std::function<void()> c) : panel (p), close (std::move (c)) {}
 
-void Overlay::addButton (std::unique_ptr<Button> button, juce::Rectangle<int> inPanel)
+void Overlay::addItem (std::unique_ptr<juce::Component> item, juce::Rectangle<int> inPanel)
 {
-    addAndMakeVisible (*button);
-    button->setBounds (inPanel + panel.getPosition());
-    buttons.push_back (std::move (button));
+    addAndMakeVisible (*item);
+    item->setBounds (inPanel + panel.getPosition());
+    items.push_back (std::move (item));
 }
 
 void Overlay::paint (juce::Graphics& g)
@@ -166,7 +173,7 @@ void Content::handleAsyncUpdate()
     overlay.reset();
     graphs.reset();
     layers.reset();
-    layerButton = nullptr;
+    layerButton = logo = presetName = nullptr;
     toggles.clear();
     main.clear();
     characters.clear();
@@ -187,12 +194,21 @@ void Content::handleAsyncUpdate()
 
 void Content::addCommon()
 {
-    add<Button> ({ 38, 13, 150, 36 }, "Settings",
-                 [] (juce::Graphics& g, juce::Rectangle<float>, bool, bool over) {
-                     g.setOpacity (over ? 1.0f : 0.92f);
-                     drawLogo (g, { 0.0f, 1.5f });
-                 })
-        .onClick = [this] { openMenu(); };
+    logo = &add<Button> ({ 38, 13, 176, 36 }, "Settings", [this] (juce::Graphics& g, juce::Rectangle<float>, bool, bool over) {
+        g.setOpacity (over ? 1.0f : 0.92f);
+        drawLogo (g, { 0.0f, 1.5f });
+        if (! updateReady)
+            return;
+        const juce::Rectangle<float> lamp (160.0f, 13.5f, 9.0f, 9.0f);
+        g.setColour (colour::glow.withAlpha (0.14f));
+        for (const float spread : { 5.0f, 3.5f, 2.0f })
+            g.fillEllipse (lamp.expanded (spread));
+        g.setColour (colour::gold);
+        g.fillEllipse (lamp);
+    });
+    logo->onClick = [this] { openMenu(); };
+    updateChange = -1; // подсказка и огонёк - заново
+    addPresets();
 
     addToggle (id::bypass, { 776, 10, 160, 42 },
                [] (juce::Graphics& g, juce::Rectangle<float>, bool on, bool over) {
@@ -466,7 +482,12 @@ void Content::addFiles (const juce::Array<juce::File>& files, int slot)
         // панель может ещё перестраиваться, а это закрыло бы сообщение
         juce::MessageManager::callAsync ([self = juce::Component::SafePointer<Content> (this), problems, broken] {
             if (self != nullptr)
-                self->showProblem ("Unable to load WAV", problems, broken);
+            {
+                Actions actions { { "Close", {} } };
+                if (broken >= 0)
+                    actions.emplace_back ("Choose another file", [self, broken] { self->chooseFile (broken); });
+                self->showDialog ("Unable to load WAV", problems, std::move (actions));
+            }
         });
 }
 
@@ -481,32 +502,38 @@ void Content::chooseFile (int slot)
                           });
 }
 
-void Content::showProblem (const juce::String& title, const juce::StringArray& lines, int retrySlot)
+void Content::open (std::unique_ptr<Overlay> next)
+{
+    closeMenu();
+    overlay = std::move (next);
+    addAndMakeVisible (*overlay);
+    overlay->setBounds (getLocalBounds());
+}
+
+void Content::addActions (Actions actions, int width, int y)
+{
+    int right = width - 24;
+    for (size_t i = actions.size(); i-- > 0;)
+    {
+        const auto& [text, action] = actions[i];
+        auto button = std::make_unique<Button> (text, pill (text, i + 1 == actions.size() && actions.size() > 1));
+        button->onClick = [this, run = action] {
+            const auto next = run;
+            closeMenu();
+            if (next)
+                next();
+        };
+        const int size = juce::roundToInt (juce::GlyphArrangement::getStringWidth (font (15, Weight::regular), text)) + 36;
+        overlay->addItem (std::move (button), { right - size, y, size, 36 });
+        right -= size + 10;
+    }
+}
+
+void Content::showDialog (const juce::String& title, const juce::StringArray& lines, Actions actions)
 {
     const int height = 142 + 22 * lines.size();
-    overlay = std::make_unique<Overlay> (juce::Rectangle<int> (230, 220, 500, height), [this] { closeMenu(); });
-    const auto word = [] (const juce::String& text) {
-        return std::make_unique<Button> (text, [text] (juce::Graphics& g, juce::Rectangle<float> area, bool, bool over) {
-            g.setColour (juce::Colour (over ? 0xff4a3824 : 0xff39322e));
-            g.fillRoundedRectangle (area, 5.0f);
-            g.setColour (colour::ink);
-            g.setFont (font (15, Weight::regular));
-            g.drawText (text, area, juce::Justification::centred, false);
-        });
-    };
-    auto close = word ("Close");
-    close->onClick = [this] { closeMenu(); };
-    overlay->addButton (std::move (close), { 24, height - 58, 90, 36 });
-    if (retrySlot >= 0)
-    {
-        auto again = word ("Choose another file");
-        again->onClick = [this, retrySlot] {
-            closeMenu();
-            chooseFile (retrySlot);
-        };
-        overlay->addButton (std::move (again), { 124, height - 58, 180, 36 });
-    }
-    overlay->onPaint = [title, lines] (juce::Graphics& g) {
+    auto next = std::make_unique<Overlay> (juce::Rectangle<int> (230, 220, 500, height), [this] { closeMenu(); });
+    next->onPaint = [title, lines] (juce::Graphics& g) {
         drawText (g, title, 24, 41, 20, colour::ink, juce::Justification::centredLeft);
         g.setColour (colour::dim);
         g.setFont (font (14, Weight::regular));
@@ -514,8 +541,8 @@ void Content::showProblem (const juce::String& title, const juce::StringArray& l
             g.drawText (lines[i], juce::Rectangle<float> (24.0f, 58.0f + 22.0f * static_cast<float> (i), 452.0f, 22.0f),
                         juce::Justification::centredLeft, true);
     };
-    addAndMakeVisible (*overlay);
-    overlay->setBounds (getLocalBounds());
+    open (std::move (next));
+    addActions (std::move (actions), 500, height - 58);
 }
 
 // первый запуск: пока режим не выбран, звук проходит без изменений
@@ -543,7 +570,7 @@ void Content::addPicker()
 
 void Content::openModes()
 {
-    overlay = std::make_unique<Overlay> (juce::Rectangle<int> (28, 136, 230, 366), [this] { closeMenu(); });
+    open (std::make_unique<Overlay> (juce::Rectangle<int> (28, 136, 230, 366), [this] { closeMenu(); }));
     const auto names = modeNames();
     for (int i = 0; i < names.size(); ++i)
     {
@@ -564,28 +591,15 @@ void Content::openModes()
             closeMenu();
             setChoice (id::mode, i + 1);
         };
-        overlay->addButton (std::move (button), { 8, 8 + 44 * i, 214, 42 });
+        overlay->addItem (std::move (button), { 8, 8 + 44 * i, 214, 42 });
     }
-    addAndMakeVisible (*overlay);
-    overlay->setBounds (getLocalBounds());
 }
 
 void Content::openMenu()
 {
-    overlay = std::make_unique<Overlay> (juce::Rectangle<int> (290, 190, 380, 206), [this] { closeMenu(); });
+    open (std::make_unique<Overlay> (juce::Rectangle<int> (290, 190, 380, 252), [this] { closeMenu(); }));
     const auto choice = [this] (const juce::String& text, bool on, juce::Rectangle<int> place, std::function<void()> action) {
-        auto button = std::make_unique<Button> (text, [text] (juce::Graphics& g, juce::Rectangle<float> area, bool chosen, bool over) {
-            g.setColour (juce::Colour (over ? 0xff4a3824 : 0xff39322e));
-            g.fillRoundedRectangle (area, 5.0f);
-            if (chosen)
-            {
-                g.setColour (colour::gold);
-                g.drawRoundedRectangle (area.reduced (0.5f), 5.0f, 1.0f);
-            }
-            g.setColour (chosen ? colour::gold : colour::ink);
-            g.setFont (font (15, Weight::regular));
-            g.drawText (text, area, juce::Justification::centred, false);
-        });
+        auto button = std::make_unique<Button> (text, pill (text));
         button->setToggleState (on, juce::dontSendNotification);
         button->onClick = [this, action = std::move (action)] {
             // действие меняет окно, поэтому сначала закрывается меню
@@ -593,7 +607,7 @@ void Content::openMenu()
             closeMenu();
             run();
         };
-        overlay->addButton (std::move (button), place);
+        overlay->addItem (std::move (button), place);
     };
 
     const int quality = juce::roundToInt (state.getRawParameterValue (id::quality)->load());
@@ -606,6 +620,20 @@ void Content::openMenu()
                 [this, percent] { onScale (static_cast<float> (percent) / 100.0f); });
         x += 52;
     }
+
+    auto& updates = *processor.updates;
+    auto daily = std::make_unique<Button> ("Check daily", pill ("Daily"));
+    daily->setClickingTogglesState (true);
+    daily->setToggleState (updates.daily(), juce::dontSendNotification);
+    daily->setTooltip (ru ("Daily\nРаз в сутки проверять новую версию на GitHub. О вас ничего не передаётся."));
+    daily->onClick = [&updates, button = daily.get()] { updates.setDaily (button->getToggleState()); };
+    overlay->addItem (std::move (daily), { 160, 164, 72, 36 });
+    choice (updateReady ? "Show update" : "Check now", false, { 240, 164, 116, 36 }, [this] {
+        if (! updateReady)
+            processor.updates->check();
+        openUpdate();
+    });
+
     overlay->onPaint = [] (juce::Graphics& g) {
         const auto left = juce::Justification::centredLeft;
         drawText (g, "Drum/IT", 24, 41, 20, colour::ink, left);
@@ -613,10 +641,255 @@ void Content::openMenu()
         g.fillRect (24.0f, 58.0f, 332.0f, 1.0f);
         drawText (g, "Quality", 24, 95, 15, colour::ink, left);
         drawText (g, "Size", 24, 141, 15, colour::ink, left);
-        drawText (g, "Miligany, " JucePlugin_VersionString, 24, 185, 15, colour::dim, left);
+        drawText (g, "Updates", 24, 187, 15, colour::ink, left);
+        drawText (g, "Miligany, " DRUMIT_VERSION, 24, 231, 15, colour::dim, left);
     };
-    addAndMakeVisible (*overlay);
-    overlay->setBounds (getLocalBounds());
+}
+
+void Content::openUpdate()
+{
+    using Stage = Updates::Stage;
+    auto& updates = *processor.updates;
+    const auto now = updates.status();
+    const auto page = [link = now.release.page.isNotEmpty() ? now.release.page : juce::String ("https://github.com/iKonan-ru/drum-it/releases")] {
+        juce::URL (link).launchInDefaultBrowser();
+    };
+    switch (now.stage)
+    {
+        case Stage::idle:
+        case Stage::checking:
+            showDialog ("Checking for updates", { "Asking GitHub for the latest version." }, { { "Close", {} } });
+            break;
+        case Stage::latest:
+            showDialog ("Drum/IT is up to date", { "Installed " DRUMIT_VERSION "." }, { { "Close", {} } });
+            break;
+        case Stage::found:
+            showDialog ("Update available", { "Installed " DRUMIT_VERSION ", available " + now.release.version + ".",
+                                              "The new version starts working after the DAW is restarted." },
+                        { { "Later", {} }, { "What's new", page }, { "Update", [this] {
+                                                                        processor.updates->install();
+                                                                        openUpdate();
+                                                                    } } });
+            break;
+        case Stage::downloading:
+        {
+            showDialog ("Installing " + now.release.version, { {}, {} }, { { "Cancel", [&updates] { updates.cancel(); } } });
+            overlay->onPaint = [words = overlay->onPaint, part = now.progress] (juce::Graphics& g) {
+                words (g);
+                g.setColour (juce::Colour (0xff110e0c));
+                g.fillRoundedRectangle (24.0f, 76.0f, 452.0f, 6.0f, 3.0f);
+                g.setColour (colour::gold);
+                g.fillRoundedRectangle (24.0f, 76.0f, juce::jmax (6.0f, 452.0f * part), 6.0f, 3.0f);
+            };
+            break;
+        }
+        case Stage::installed:
+            showDialog ("Update installed", { "Restart the DAW to use Drum/IT " + now.release.version + "." }, { { "Close", {} } });
+            break;
+        case Stage::manual:
+            showDialog ("Update downloaded", { "The plugin folder is protected, so the files were not replaced:",
+                                               updates.installedAt().getParentDirectory().getFullPathName(),
+                                               "Close the DAW and copy the new DrumIT.vst3 there." },
+                        { { "Close", {} }, { "Show file", [file = now.file] { file.revealToUser(); } } });
+            break;
+        case Stage::failed:
+            showDialog ("Update failed", { now.problem }, { { "Close", {} }, { "Open release page", page } });
+            break;
+    }
+    overlay->aboutUpdate = true;
+}
+
+// ---------------------------------------------------------------------------------------------
+
+void Content::addPresets()
+{
+    presetName = &add<Button> ({ 374, 12, 203, 38 }, "Presets", [this] (juce::Graphics& g, juce::Rectangle<float> area, bool, bool over) {
+        const bool none = shownPreset.isEmpty();
+        g.setColour (over ? juce::Colours::white : none ? colour::dim : colour::ink);
+        g.setFont (font (18, thin (g)));
+        g.drawText (none ? juce::String ("Presets") : shownPreset, area, juce::Justification::centred, true);
+    });
+    presetName->onClick = [this] { openPresets(); };
+    shownPreset = mode == 0 ? juce::String() : processor.presets.name (mode);
+    if (mode == 0)
+        return;
+
+    const auto icon = [this] (int x, Icon which, float size, const char* name, const char* hint) -> Button& {
+        auto& button = add<Button> ({ x, 12, 38, 38 }, name, Button::icon (which, size));
+        button.setTooltip (juce::String (name) + "\n" + ru (hint));
+        return button;
+    };
+    icon (332, Icon::previous, 18, "Previous preset", "Предыдущий пресет этого режима.").onClick = [this] { stepPreset (-1); };
+    icon (582, Icon::next, 18, "Next preset", "Следующий пресет этого режима.").onClick = [this] { stepPreset (1); };
+    icon (642, Icon::save, 21, "Save preset", "Сохранить все настройки режима вместе с сэмплами.").onClick = [this] { openPresetName (mode, {}); };
+}
+
+void Content::openPresets()
+{
+    constexpr int row = 38, width = 300, most = 11;
+    // Viewport удаляет содержимое сам, а оно - свои кнопки
+    struct List final : juce::Component
+    {
+        std::vector<std::unique_ptr<Button>> buttons;
+        void put (std::unique_ptr<Button> button, juce::Rectangle<int> place)
+        {
+            addAndMakeVisible (*button);
+            button->setBounds (place);
+            buttons.push_back (std::move (button));
+        }
+    };
+    auto list = std::make_unique<List>();
+    const auto later = [this] (std::function<void()> action) {
+        return [this, action = std::move (action)] {
+            const auto run = action;
+            closeMenu();
+            run();
+        };
+    };
+
+    // сначала пресеты открытого режима
+    int y = 0;
+    for (int step = 0; step <= modeNames().size(); ++step)
+    {
+        const int each = step == 0 ? mode : step;
+        if (each == 0 || (step > 0 && step == mode))
+            continue;
+        for (const auto& file : Presets::list (each))
+        {
+            const auto name = file.getFileNameWithoutExtension();
+            auto button = std::make_unique<Button> (name, [name, picture = static_cast<Icon> (each - 1)] (juce::Graphics& g, juce::Rectangle<float> area, bool on, bool over) {
+                if (over)
+                {
+                    g.setColour (juce::Colour (0xff4a3824));
+                    g.fillRoundedRectangle (area, 5.0f);
+                }
+                const auto tint = on ? colour::gold : colour::ink;
+                drawIcon (g, picture, { 10, 8, 22, 22 }, tint);
+                g.setColour (tint);
+                g.setFont (font (16, thin (g)));
+                g.drawText (name, area.withTrimmedLeft (44).withTrimmedRight (74), juce::Justification::centredLeft, true);
+            });
+            button->setToggleState (each == mode && name == processor.presets.name (mode), juce::dontSendNotification);
+            button->onClick = later ([this, file] { loadPreset (file); });
+            list->put (std::move (button), { 0, y, width - 16, row });
+
+            const auto icon = [&] (int x, Icon which, const char* title, const char* hint, std::function<void()> action) {
+                auto made = std::make_unique<Button> (title, Button::icon (which, 17));
+                made->setTooltip (juce::String (title) + "\n" + ru (hint));
+                made->onClick = later (std::move (action));
+                list->put (std::move (made), { x, y + 3, 32, 32 });
+            };
+            icon (width - 88, Icon::rename, "Rename", "Дать пресету другое имя.", [this, each, file] { openPresetName (each, file); });
+            icon (width - 54, Icon::remove, "Delete", "Убрать пресет в корзину.", [this, each, file] {
+                if (const auto problem = processor.presets.remove (each, file); problem.isNotEmpty())
+                    showDialog ("Unable to delete the preset", { problem }, { { "Close", {} } });
+                else
+                    openPresets();
+            });
+            y += row;
+        }
+    }
+    const bool empty = y == 0;
+    const int shownRows = juce::jmax (row, juce::jmin (y, most * row));
+    list->setSize (width - 16, juce::jmax (1, y));
+
+    open (std::make_unique<Overlay> (juce::Rectangle<int> (326, 58, width, shownRows + 16 + 46), [this] { closeMenu(); }));
+    overlay->onPaint = [empty, shownRows] (juce::Graphics& g) {
+        if (empty)
+            drawText (g, "No presets yet", 24, 32, 15, colour::dim, juce::Justification::centredLeft);
+        g.setColour (colour::rule);
+        g.fillRect (18.0f, static_cast<float> (shownRows) + 12.0f, static_cast<float> (width) - 36.0f, 1.0f);
+    };
+    auto view = std::make_unique<juce::Viewport>();
+    view->setScrollBarsShown (y > shownRows, false);
+    view->setScrollBarThickness (6);
+    view->getVerticalScrollBar().setColour (juce::ScrollBar::thumbColourId, colour::rule);
+    view->setViewedComponent (list.release(), true);
+    if (! empty)
+        overlay->addItem (std::move (view), { 8, 8, width - 16, shownRows });
+    auto place = std::make_unique<Button> ("Show folder", Button::word ("Show folder", 15));
+    place->setTooltip (ru ("Show folder\nФайлы пресетов. Их можно скопировать на другой компьютер в такую же папку."));
+    place->onClick = later ([this] {
+        const auto folder = Presets::folder (juce::jmax (1, mode));
+        folder.createDirectory();
+        folder.startAsProcess();
+    });
+    overlay->addItem (std::move (place), { 12, shownRows + 16, 110, 38 });
+}
+
+void Content::openPresetName (int presetMode, const juce::File& file)
+{
+    const bool saving = file == juce::File();
+    const auto current = saving ? processor.presets.name (presetMode) : file.getFileNameWithoutExtension();
+    open (std::make_unique<Overlay> (juce::Rectangle<int> (290, 190, 380, 190), [this] { closeMenu(); }));
+
+    auto made = std::make_unique<juce::TextEditor> ("Preset name");
+    auto* editor = made.get();
+    editor->setFont (font (16, Weight::regular));
+    editor->setColour (juce::TextEditor::backgroundColourId, juce::Colour (0xff110f0e));
+    editor->setColour (juce::TextEditor::outlineColourId, juce::Colour (0xff110f0e));
+    editor->setColour (juce::TextEditor::focusedOutlineColourId, juce::Colour (0xff95887b));
+    editor->setColour (juce::TextEditor::highlightColourId, juce::Colour (0xff5a3c1d));
+    editor->setColour (juce::CaretComponent::caretColourId, colour::gold);
+    editor->applyColourToAllText (colour::ink);
+    editor->setInputRestrictions (60);
+    editor->setIndents (12, 9);
+    editor->setText (current, false);
+    overlay->addItem (std::move (made), { 24, 66, 332, 38 });
+
+    // занятое имя: при сохранении - предупредить, при переименовании - отказать
+    const auto taken = [presetMode, current, editor] {
+        const auto name = Presets::cleanName (editor->getText());
+        return ! name.equalsIgnoreCase (current) && Presets::file (presetMode, name).exists();
+    };
+    overlay->onPaint = [saving, taken] (juce::Graphics& g) {
+        drawText (g, saving ? "Save preset" : "Rename preset", 24, 41, 20, colour::ink, juce::Justification::centredLeft);
+        if (taken())
+            drawText (g, saving ? "This name is taken, the old preset will be replaced" : "This name is taken", 24, 126, 13.5f,
+                      colour::gold, juce::Justification::centredLeft);
+    };
+    const std::function<void()> finish = [this, saving, taken, editor, presetMode, file] {
+        const auto name = Presets::cleanName (editor->getText());
+        if (name.isEmpty() || (! saving && taken()))
+            return;
+        const auto problem = saving ? processor.presets.save (presetMode, name) : processor.presets.rename (presetMode, file, name);
+        closeMenu();
+        if (problem.isNotEmpty())
+            showDialog (saving ? "Unable to save the preset" : "Unable to rename the preset", { problem }, { { "Close", {} } });
+    };
+    editor->onTextChange = [this] { overlay->repaint(); };
+    editor->onReturnKey = finish;
+    editor->onEscapeKey = [this] { closeMenu(); };
+
+    auto cancel = std::make_unique<Button> ("Cancel", pill ("Cancel"));
+    cancel->onClick = [this] { closeMenu(); };
+    overlay->addItem (std::move (cancel), { 178, 134, 86, 36 });
+    const juce::String word = saving ? "Save" : "Rename";
+    auto done = std::make_unique<Button> (word, pill (word, true));
+    done->onClick = finish;
+    overlay->addItem (std::move (done), { 274, 134, 82, 36 });
+    editor->grabKeyboardFocus();
+    editor->selectAll();
+}
+
+void Content::loadPreset (const juce::File& file)
+{
+    if (const auto problem = processor.presets.load (file); problem.isNotEmpty())
+        showDialog ("Unable to load the preset", { file.getFileName() + ": " + problem }, { { "Close", {} } });
+}
+
+void Content::stepPreset (int by)
+{
+    const auto files = Presets::list (mode);
+    if (files.isEmpty())
+        return openPresets();
+    int now = -1;
+    for (int i = 0; i < files.size(); ++i)
+        if (files[i].getFileNameWithoutExtension() == processor.presets.name (mode))
+            now = i;
+    // пресет ещё не выбран: вперёд - первый, назад - последний
+    const int wanted = now < 0 ? (by > 0 ? 0 : files.size() - 1) : (now + by + files.size()) % files.size();
+    loadPreset (files[wanted]);
 }
 
 void Content::closeMenu()
@@ -658,6 +931,22 @@ void Content::update (float seconds)
                             + (juce::exactlyEqual (hit, 0.0f) ? juce::String() : ru (" Обычный удар на дорожке ") + withMinus (juce::String (hit, 0)) + ru (" dBFS, обработка подстроена под него.")));
     if (reductionMeter != nullptr)
         reductionMeter->update (processor.engine().reductionDb(), seconds);
+
+    // обновление
+    auto& updates = *processor.updates;
+    if (std::exchange (updateChange, updates.change()) != updates.change())
+    {
+        const auto status = updates.status();
+        updateReady = updateWaits (status.stage);
+        logo->setTooltip (updateReady ? "Drum/IT " + status.release.version + "\n" + ru ("Есть новая версия.") : juce::String());
+        logo->repaint();
+        if (overlay != nullptr && overlay->aboutUpdate)
+            openUpdate();
+        else if (overlay == nullptr && updates.announce())
+            openUpdate();
+    }
+    if (const auto name = mode == 0 ? juce::String() : processor.presets.name (mode); std::exchange (shownPreset, name) != name)
+        presetName->repaint();
 
     const auto now = processor.settings();
     const auto text = mode == 0 || ! now.autoGain || now.bypass
@@ -750,7 +1039,7 @@ void Content::paint (juce::Graphics& g)
 
 // ---------------------------------------------------------------------------------------------
 
-Editor::Editor (Processor& p) : juce::AudioProcessorEditor (p), options (optionsPlace())
+Editor::Editor (Processor& p) : juce::AudioProcessorEditor (p), options (settingsPlace (".settings"))
 {
     setLookAndFeel (&look);
     setOpaque (true);
@@ -769,6 +1058,7 @@ Editor::Editor (Processor& p) : juce::AudioProcessorEditor (p), options (options
     addAndMakeVisible (*content);
     setResizable (true, true);
     fit (start);
+    p.updates->checkIfDue();
 
     frames = std::make_unique<juce::VBlankAttachment> (this, [this] (double now) {
         const auto seconds = static_cast<float> (juce::jlimit (0.0, 0.1, now - std::exchange (lastFrame, now)));
