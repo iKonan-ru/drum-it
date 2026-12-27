@@ -18,3 +18,8 @@ cmake --build build --config Release --parallel
 
 Плагин - `build/DrumIT_artefacts/Release/VST3/DrumIT.vst3`. Проверки перед коммитом - `tools/check.sh`,
 сборка и проверка на Windows и macOS - workflow `build`, на каждую отправку в `main`.
+
+## Лицензия
+
+[AGPL-3.0](LICENSE). Плагин сделан на [JUCE](https://juce.com), она используется по той же лицензии. VST - товарный
+знак Steinberg Media Technologies GmbH.
