@@ -7,7 +7,7 @@ set(CMAKE_OSX_DEPLOYMENT_TARGET 15.0 CACHE STRING "")
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 # X.Y.Z или X.Y.Z-beta.N; меняет tools/release.sh. DAW показывает только числа
-set(DRUMIT_VERSION 1.0.0-beta.1)
+set(DRUMIT_VERSION 1.0.0-beta.2)
 string(REGEX REPLACE "-.*" "" DRUMIT_NUMBERS "${DRUMIT_VERSION}")
 project(DrumIT VERSION ${DRUMIT_NUMBERS})
 
