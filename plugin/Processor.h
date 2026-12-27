@@ -50,6 +50,8 @@ private:
     std::atomic<float>& input;
     std::atomic<float>& output;
     std::atomic<float>& bypass;
+    std::atomic<float>& autoGain;
+    std::atomic<float>& quality;
     std::array<ModeValues, 9> values;
     Engine engine;
 

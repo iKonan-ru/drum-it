@@ -113,6 +113,8 @@ public:
     void process (const float* key, float* frame, int channels);
     // подавление основного компрессора, дБ
     float reduction() const { return main.reduction(); }
+    // доля сатурации 0...1
+    static float saturation (const Settings& settings);
 
 private:
     void trackIntervals (bool onset);

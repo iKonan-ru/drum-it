@@ -7,6 +7,7 @@ namespace
 {
 constexpr auto formatProperty = "format";
 constexpr int formatVersion = 1;
+constexpr auto autoGainProperty = "auto_gain_db";
 } // namespace
 
 Processor::Processor()
@@ -18,6 +19,8 @@ Processor::Processor()
       input (*state.getRawParameterValue (id::input)),
       output (*state.getRawParameterValue (id::output)),
       bypass (*state.getRawParameterValue (id::bypass)),
+      autoGain (*state.getRawParameterValue (id::autoGain)),
+      quality (*state.getRawParameterValue (id::quality)),
       values (modeValues (state))
 {
     state.addParameterListener (id::mode, this);
@@ -45,7 +48,8 @@ void Processor::prepareToPlay (double sampleRate, int)
 Settings Processor::settings() const
 {
     const int index = juce::roundToInt (mode.load());
-    Settings now { static_cast<Mode> (index), input.load(), output.load(), bypass.load() >= 0.5f };
+    Settings now { static_cast<Mode> (index), input.load(), output.load(), bypass.load() >= 0.5f,
+                   autoGain.load() >= 0.5f, quality.load() >= 0.5f };
 
     const auto& own = values[static_cast<size_t> (index)];
     if (own.amount != nullptr)
@@ -96,6 +100,8 @@ void Processor::getStateInformation (juce::MemoryBlock& data)
 {
     auto tree = state.copyState();
     tree.setProperty (formatProperty, formatVersion, nullptr);
+    // найденная громкость: проект после открытия звучит так же, а не подстраивается заново
+    tree.setProperty (autoGainProperty, engine.autoGainDb(), nullptr);
 
     if (const auto xml = tree.createXml())
         copyXmlToBinary (*xml, data);
@@ -105,8 +111,12 @@ void Processor::setStateInformation (const void* data, int size)
 {
     const auto xml = getXmlFromBinary (data, size);
 
-    if (xml != nullptr && xml->hasTagName (state.state.getType()))
-        state.replaceState (juce::ValueTree::fromXml (*xml));
+    if (xml == nullptr || ! xml->hasTagName (state.state.getType()))
+        return;
+
+    const auto tree = juce::ValueTree::fromXml (*xml);
+    state.replaceState (tree);
+    engine.restoreAutoGain (static_cast<float> (tree.getProperty (autoGainProperty, 0.0f)));
 }
 
 } // namespace drumit

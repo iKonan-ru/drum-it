@@ -33,6 +33,7 @@ struct ModeDynamics
     Transient::Zones zones {};
     std::array<float, 3> attackCharacter {}, tailCharacter {};
     std::array<Compressor::Setup, 3> main {}; // по характерам; предел 0 - компрессора нет
+    std::array<float, 3> saturation {};       // доля по характерам
 };
 
 const ModeDynamics& dynamicsOf (Mode mode)
@@ -43,10 +44,10 @@ const ModeDynamics& dynamicsOf (Mode mode)
 
         // Punch, Tight
         t[1] = { 1, 3, { -1, 1.5f, 4 }, { 1, -1, -5 }, { 22, 65, 160, 400 }, { 0, 0, 1.5f }, { 0, 1.5f, 0.5f },
-                 { { { -18, 2.5f, 24, 85, 0, 3 }, { -18, 2.5f, 30, 110, 0, 3 }, { -18, 4, 28, 70, 0, 4.5f } } } };
+                 { { { -18, 2.5f, 24, 85, 0, 3 }, { -18, 2.5f, 30, 110, 0, 3 }, { -18, 4, 28, 70, 0, 4.5f } } }, { 0.08f, 0.14f, 0.18f } };
         // Attack, Sustain
         t[2] = { 1, 4, { -1.5f, 1, 3 }, { -5, 0, 4 }, { 18, 18, 50, 250 }, { 0, 0, 0.5f }, { -3.5f, 0, 2.5f },
-                 { { { -18, 2, 15, 80, 0, 2.5f }, { -18, 2, 18, 105, 0, 3 }, { -18, 3, 22, 140, 0, 4 } } } };
+                 { { { -18, 2, 15, 80, 0, 2.5f }, { -18, 2, 18, 105, 0, 3 }, { -18, 3, 22, 140, 0, 4 } } }, { 0.05f, 0.07f, 0.12f } };
         // Softness, Wash
         t[3] = { 1, 2, { 0, -1.5f, -3 }, { -2, 0, 2.5f }, { 9, 20, 35, 105 }, {}, {}, {} };
         // Attack, Sustain
@@ -54,7 +55,7 @@ const ModeDynamics& dynamicsOf (Mode mode)
                  all ({ -18, 2, 26, 115, 65, 2.5f }) };
         // Size
         t[6] = { -1, 1, {}, { -3, 0, 2.5f }, { 0, 85, 130, 380 }, {}, {}, {} };
-        t[7] = { 1, -1, { -3, 0, 2.5f }, {}, { 14, 0, 0, 0 }, {}, {}, all ({ -18, 1.5f, 15, 70, 0, 1.5f }) };
+        t[7] = { 1, -1, { -3, 0, 2.5f }, {}, { 14, 0, 0, 0 }, {}, {}, all ({ -18, 1.5f, 15, 70, 0, 1.5f }), { 0.04f, 0.04f, 0.04f } };
         t[8].main = all ({ -18, 1.6f, 28, 105, 85, 0 });
         return t;
     }();
@@ -377,6 +378,15 @@ void Dynamics::update (const Settings& settings, int lookahead, int controlStep)
     }
     parallel.adapt (controlStep);
     restart ? share.snap (part) : share.set (part);
+}
+
+float Dynamics::saturation (const Settings& settings)
+{
+    // у Drum Bus долю задаёт ручка Color
+    const float part = settings.mode == Mode::drumBus
+                           ? Range3 { 0, 0.04f, 0.14f }.at (settings.macros[3])
+                           : dynamicsOf (settings.mode).saturation[static_cast<size_t> (settings.character)];
+    return law::blend.apply (part, settings.amount, 0.0f, 1.0f);
 }
 
 void Dynamics::trackIntervals (bool onset)

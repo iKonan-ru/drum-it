@@ -14,9 +14,8 @@ constexpr double detectorSeconds = 0.004;
 constexpr double attackSeconds = 0.001;
 
 float toGain (float db) { return db == 0.0f ? 1.0f : std::pow (10.0f, db / 20.0f); }
-} // namespace
 
-int Engine::latency (Mode mode, double sampleRate)
+int lookahead (Mode mode, double sampleRate)
 {
     switch (mode)
     {
@@ -24,16 +23,34 @@ int Engine::latency (Mode mode, double sampleRate)
         case Mode::snare:
             return static_cast<int> (std::ceil (sampleRate * detectorSeconds));
         case Mode::hiHat:
-        case Mode::toms:
         case Mode::room:
-        case Mode::percussion:
             return static_cast<int> (sampleRate * attackSeconds);
+        case Mode::toms:
+        case Mode::percussion:
+            // вместе с одной нелинейностью - те же 1 мс
+            return static_cast<int> (sampleRate * attackSeconds) - Shaper::latency;
         case Mode::none:
         case Mode::overheads:
         case Mode::drumBus:
             break;
     }
     return 0;
+}
+
+bool saturates (Mode mode)
+{
+    return mode == Mode::kick || mode == Mode::snare || mode == Mode::percussion || mode == Mode::drumBus;
+}
+
+bool limitsPeaks (Mode mode)
+{
+    return mode == Mode::kick || mode == Mode::snare || mode == Mode::toms || mode == Mode::drumBus;
+}
+} // namespace
+
+int Engine::latency (Mode mode, double sampleRate)
+{
+    return lookahead (mode, sampleRate) + Shaper::latency * (int { saturates (mode) } + int { limitsPeaks (mode) });
 }
 
 void Engine::prepare (double sampleRate)
@@ -48,11 +65,14 @@ void Engine::prepare (double sampleRate)
     for (auto& channel : history)
         channel.assign (static_cast<size_t> (size), 0.0f);
 
-    for (auto* ramp : { &delayFade, &input, &output, &wet })
+    for (auto* ramp : { &delayFade, &input, &output, &wet, &gainRamp })
         ramp->prepare (sampleRate);
 
     tone.prepare (sampleRate);
     dynamics.prepare (sampleRate);
+    saturation.prepare (sampleRate);
+    peaks.prepare (sampleRate);
+    autoGain.prepare (sampleRate);
     reset();
 }
 
@@ -63,9 +83,38 @@ void Engine::reset()
 
     tone.reset();
     dynamics.reset();
+    saturation.reset();
+    peaks.reset();
     writeAt = 0;
     untilControl = 0;
+    filling = 0;
     fresh = true;
+}
+
+void Engine::restoreAutoGain (float db)
+{
+    shownGain.store (db);
+    restoredGain.store (db);
+    restoring.store (true);
+}
+
+void Engine::control (bool switching)
+{
+    const Settings& settings = active;
+    tone.update (settings);
+    dynamics.update (settings, lead, Tone::controlStep);
+    saturation.set (saturates (settings.mode) ? Dynamics::saturation (settings) : 0.0f, settings.highQuality);
+    peaks.set (limitsPeaks (settings.mode) ? std::min (settings.amount / 50.0f, 1.0f) : 0.0f, settings.highQuality);
+
+    // проект мог сменить и режим: значение относится к новому
+    if (! switching && restoring.exchange (false))
+        autoGain.restore (restoredGain.load());
+    autoGain.adapt (Tone::controlStep);
+    shownGain.store (autoGain.correctionDb(), std::memory_order_relaxed);
+
+    const bool applied = settings.autoGain && settings.amount > 0.0f;
+    const float gain = applied ? toGain (autoGain.correctionDb()) : 1.0f;
+    fresh ? gainRamp.snap (gain) : gainRamp.set (gain);
 }
 
 void Engine::process (float* const* audio, int channels, int frames, const Settings& settings)
@@ -74,11 +123,17 @@ void Engine::process (float* const* audio, int channels, int frames, const Setti
 
     // смена режима: обработка с прежними настройками гаснет, перестраивается и возвращается
     if (fresh || active.mode == settings.mode)
+    {
+        const bool turned = active.amount != settings.amount || active.macros != settings.macros
+                            || active.character != settings.character || active.autoBalance != settings.autoBalance;
+        if (turned && ! fresh)
+            autoGain.hurry();
         active = settings;
+    }
 
     const auto wantedWet = [&] {
         // до выбора режима сигнал проходит без изменений, как при обходе
-        const bool dry = settings.bypass || active.mode == Mode::none || active.mode != settings.mode;
+        const bool dry = settings.bypass || active.mode == Mode::none || active.mode != settings.mode || filling > 0;
         return dry ? 0.0f : 1.0f;
     };
 
@@ -89,7 +144,7 @@ void Engine::process (float* const* audio, int channels, int frames, const Setti
         input.snap (toGain (settings.inputDb));
         output.snap (toGain (settings.outputDb));
         wet.snap (wantedWet());
-        fresh = false;
+        lead = lookahead (active.mode, rate);
     }
 
     input.set (toGain (settings.inputDb));
@@ -110,14 +165,21 @@ void Engine::process (float* const* audio, int channels, int frames, const Setti
         if (active.mode != settings.mode && wet.value() == 0.0f)
         {
             active = settings;
+            lead = lookahead (active.mode, rate);
+            saturation.reset();
+            peaks.reset();
+            autoGain.restart();
             untilControl = 0;
+            filling = static_cast<int> (rate * 0.005);
         }
+        if (filling > 0)
+            --filling;
         wet.set (wantedWet());
 
         if (--untilControl < 0)
         {
-            tone.update (active);
-            dynamics.update (active, latency (active.mode, rate), Tone::controlStep);
+            control (active.mode != settings.mode);
+            fresh = false;
             untilControl = Tone::controlStep - 1;
         }
 
@@ -125,8 +187,9 @@ void Engine::process (float* const* audio, int channels, int frames, const Setti
         const float inputGain = input.next();
         const float outputGain = output.next();
         const float amount = wet.next();
+        const float correction = gainRamp.next();
 
-        std::array<float, maxChannels> key {}, dryFrame {}, frame {};
+        std::array<float, maxChannels> key {}, dryFrame {}, before {}, frame {};
 
         for (int c = 0; c < channels; ++c)
         {
@@ -141,17 +204,23 @@ void Engine::process (float* const* audio, int channels, int frames, const Setti
 
             key[static_cast<size_t> (c)] = audio[c][i] * inputGain;
             dryFrame[static_cast<size_t> (c)] = dry;
-            frame[static_cast<size_t> (c)] = dry * inputGain;
+            before[static_cast<size_t> (c)] = dry * inputGain;
+            frame[static_cast<size_t> (c)] = at (lead) * inputGain;
         }
 
         tone.processCut (frame.data(), channels);
         dynamics.process (key.data(), frame.data(), channels);
+        if (saturates (active.mode))
+            saturation.process (frame.data(), channels);
         tone.process (frame.data(), channels);
+        if (limitsPeaks (active.mode))
+            peaks.process (frame.data(), channels);
+        autoGain.measure (before.data(), frame.data(), channels);
 
         for (int c = 0; c < channels; ++c)
         {
             const float dry = dryFrame[static_cast<size_t> (c)];
-            audio[c][i] = dry + (frame[static_cast<size_t> (c)] * outputGain - dry) * amount;
+            audio[c][i] = dry + (frame[static_cast<size_t> (c)] * correction * outputGain - dry) * amount;
         }
 
         if (nextDelay != delay && ! delayFade.moving())
