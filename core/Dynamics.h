@@ -23,8 +23,8 @@ class OnsetDetector
 public:
     void prepare (double sampleRate);
     void reset();
-    // unknown - громкость дорожки ещё не найдена: удары ищутся и на 20 дБ тише обычного порога
-    bool process (const float* frame, int channels, bool unknown = false);
+    // тише quietest - уже не удар; обычно это -50 dBFS
+    bool process (const float* frame, int channels, float quietest = 0.00316f);
 
 private:
     // максимумы по отрезкам в 1 мс
@@ -117,7 +117,8 @@ public:
     void reset();
     void update (const Settings& settings, int lookahead, int controlStep);
     // key - вход без задержки: по нему ищется начало удара
-    void process (const float* key, float* frame, int channels, bool levelUnknown);
+    // keyGain - во сколько раз key громче дорожки; пока её громкость не найдена, ищутся и очень тихие удары
+    void process (const float* key, float* frame, int channels, float keyGain, bool levelUnknown);
     // на последнем отсчёте начался удар
     bool hit() const { return onset; }
     // подавление компрессора, дБ; в режимах без него - приглушение резких частот

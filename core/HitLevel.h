@@ -1,5 +1,8 @@
 #pragma once
 
+#include <array>
+#include <cstddef>
+
 namespace drumit
 {
 
@@ -22,12 +25,14 @@ public:
     float foundDb() const { return found; }
     // сколько прибавить до reference, дБ
     float gainDb() const;
-    // начался удар намного громче найденного
+    // начался первый удар или удар намного громче найденного
     bool urgent() const { return jumping; }
 
 private:
     void finishHit();
     void setFound (float db);
+    // громкость, выше которой треть последних ударов
+    float usual (float hit);
 
     double rate = 0.0;
     float found = 0.0f, surprise = 0.0f; // громче surprise - явно другой материал
@@ -35,6 +40,8 @@ private:
     int left = 0;                        // отсчётов до конца замера удара
     int sinceHit = 0, interval = 0;
     int hits = 0;
+    std::array<float, 16> recent {}; // последние удары, dBFS: что было раньше, на оценку не влияет
+    size_t count = 0, next = 0;
     bool jumping = false;
 };
 

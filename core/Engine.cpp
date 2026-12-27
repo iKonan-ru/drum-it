@@ -156,12 +156,14 @@ void Engine::restoreHitLevel (float db)
 // Выравнивание громкости меняется плавно, и только перед внезапно громким ударом снижается сразу
 void Engine::follow()
 {
+    // первый удар сразу обрабатывается в полную силу, иначе начало тихой дорожки звучало бы иначе, чем громкой
+    const bool first = shownHit.load (std::memory_order_relaxed) == 0.0f && hitLevel.foundDb() != 0.0f;
     shownHit.store (hitLevel.foundDb(), std::memory_order_relaxed);
 
     // при Amount 0 выравнивать нечего: сигнал остаётся исходным до последнего бита
     const float wanted = active.amount > 0.0f ? hitLevel.gainDb() : 0.0f;
     const float step = static_cast<float> (Tone::controlStep * 40.0 / rate); // 40 дБ в секунду
-    levelDb = fresh || (wanted < levelDb && hitLevel.urgent()) ? wanted : std::clamp (wanted, levelDb - step, levelDb + step);
+    levelDb = fresh || first || (wanted < levelDb && hitLevel.urgent()) ? wanted : std::clamp (wanted, levelDb - step, levelDb + step);
     level = levelGoal;
     levelGoal = toGain (levelDb);
     if (fresh)
@@ -177,7 +179,7 @@ void Engine::launch (const Trigger::Hit& hit)
 {
     const float peak = 20.0f * std::log10 (hit.peak) - earlyDb (active.mode);
     // первый удар на дорожке считается обычным
-    const float usual = hitLevel.foundDb() == 0.0f ? peak : hitLevel.foundDb();
+    const float usual = hitLevel.foundDb() == 0.0f || hitLevel.urgent() ? peak : hitLevel.foundDb();
     const float force = std::clamp (peak - usual, -36.0f, 3.0f) * active.layers.dynamics / 100.0f;
     // звук к этому месту задержан на опережение детектора и насыщение
     layersOf (active.mode).trigger (lead + Shaper::latency - hit.ago, toGain (usual - HitLevel::reference + force));
@@ -363,7 +365,7 @@ void Engine::process (float* const* audio, int channels, int frames, const Setti
 
         tone.processCut (frame.data(), channels);
         scale (level);
-        dynamics.process (key.data(), frame.data(), channels, hitLevel.foundDb() == 0.0f);
+        dynamics.process (key.data(), frame.data(), channels, level, hitLevel.foundDb() == 0.0f);
         hitLevel.process (peak, dynamics.hit());
         if (saturates (active.mode))
             saturation.process (frame.data(), channels);

@@ -119,10 +119,10 @@ void TomBalance::judgeStick()
         stick.start (rate, stickHz, stickQ, std::min (0.5f * (missing - 3.0f), maxStickDb));
 }
 
-void TomBalance::judgeNote()
+void TomBalance::judgeNote (float quietest)
 {
     // удар тома: выросли и тело, и щелчок палочки
-    const bool drum = bodyPeak > activePower && bodyPeak > 2.0f * bodyBefore && stickPeak > 4.0f * stickBefore;
+    const bool drum = bodyPeak > quietest && bodyPeak > 2.0f * bodyBefore && stickPeak > 4.0f * stickBefore;
     if (pitch.hz <= 0.0f || ! drum)
         return;
 
@@ -170,7 +170,7 @@ void TomBalance::judgeTail()
         tail.start (rate, note, 1.0, 1.5f * missing * weight);
 }
 
-void TomBalance::listen (const float* key, int channels, bool onset)
+void TomBalance::listen (const float* key, float keyGain, int channels, bool onset)
 {
     float bodyNow = 0.0f, stickNow = 0.0f, lowNow = 0.0f;
     for (int c = 0; c < channels; ++c)
@@ -227,7 +227,7 @@ void TomBalance::listen (const float* key, int channels, bool onset)
     else if (now >= at (125) && now < at (165))
         late += static_cast<double> (lowNow);
     if (heard)
-        judgeNote();
+        judgeNote (activePower / (keyGain * keyGain));
 
     if (++now > at (165))
     {
@@ -236,7 +236,7 @@ void TomBalance::listen (const float* key, int channels, bool onset)
     }
 }
 
-void TomBalance::process (const float* key, float* frame, int channels, bool onset, double sinceHit)
+void TomBalance::process (const float* key, float keyGain, float* frame, int channels, bool onset, double sinceHit)
 {
     if (onset)
     {
@@ -248,7 +248,7 @@ void TomBalance::process (const float* key, float* frame, int channels, bool ons
         harmonic = 0.0f;
         sinceOnset = 0;
     }
-    listen (key, channels, onset);
+    listen (key, keyGain, channels, onset);
 
     const float support = depth.next(), limit = hum.next(), room = stickRoom.next(), part = share.next();
     if (! body.on && ! overtone.on && ! tail.on && ! stick.on)

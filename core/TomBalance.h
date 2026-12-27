@@ -21,7 +21,8 @@ public:
     // attackDb - уже заданный подъём атаки: вместе с поправкой палочки не больше 5 дБ
     void update (const Settings& settings, float attackDb, bool restart);
     // sinceHit - мс от начала удара в выходящем звуке
-    void process (const float* key, float* frame, int channels, bool onset, double sinceHit);
+    // key - дорожка до выравнивания громкости, keyGain - выравнивание
+    void process (const float* key, float keyGain, float* frame, int channels, bool onset, double sinceHit);
 
 private:
     // x + (g - 1) * полоса: усиление меняется на каждом отсчёте без пересчёта фильтра
@@ -40,9 +41,9 @@ private:
         float ratioDb, levelDb;
     };
 
-    void listen (const float* key, int channels, bool onset);
+    void listen (const float* key, float keyGain, int channels, bool onset);
     void judgeStick();
-    void judgeNote();
+    void judgeNote (float quietest);
     void judgeTail();
 
     double rate = 0.0;

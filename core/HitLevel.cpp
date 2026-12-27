@@ -34,6 +34,7 @@ void HitLevel::restore (float peakDb)
 {
     reset();
     hits = peakDb == 0.0f ? 0 : learningHits;
+    count = next = 0;
     found = 0.0f;
     if (hits > 0)
         setFound (peakDb);
@@ -60,13 +61,16 @@ void HitLevel::process (float peak, bool onset)
         ++sinceHit;
 
     // до этого звучала только наводка: ждать конца удара нельзя, иначе он попадёт в обработку перегруженным
-    const bool jump = hits > 0 && peak > surprise;
+    // так же начинается и самый первый удар: его громкость нужна сразу, а не после замера
+    const bool jump = hits > 0 ? peak > surprise : onset;
     if (jump)
     {
         jumping = true;
         hits = 1;
-        setFound (toDb (peak) - surpriseDb * 0.5f);
     }
+    // пока такой удар нарастает, громкость идёт прямо за ним
+    if (jump || (jumping && peak > loudest))
+        setFound (toDb (peak));
 
     if (onset || (jump && left == 0))
     {
@@ -87,6 +91,17 @@ void HitLevel::process (float peak, bool onset)
     }
 }
 
+float HitLevel::usual (float hit)
+{
+    recent[next] = hit;
+    next = (next + 1) % recent.size();
+    count = std::min (count + 1, recent.size());
+
+    auto sorted = recent;
+    std::sort (sorted.begin(), sorted.begin() + static_cast<std::ptrdiff_t> (count));
+    return sorted[(count - 1) * 2 / 3];
+}
+
 void HitLevel::finishHit()
 {
     const float hit = toDb (loudest);
@@ -95,25 +110,31 @@ void HitLevel::finishHit()
     if (hits == 0 || jumping)
     {
         setFound (hit);
+        count = next = 0;
+        usual (hit);
         hits = 1;
         jumping = false;
         return;
     }
 
-    const float distance = hit - found;
     // частые удары весят меньше: скорость зависит от времени, а не от плотности партии
     const float weight = std::min (1.0f, 2.0f * static_cast<float> (interval / rate));
 
-    if (distance < -farDb)
+    if (hit < found - farDb)
+    {
         setFound (found - 0.05f * weight);
-    else if (hits < learningHits)
+        return;
+    }
+
+    // акценты и тихие удары эту громкость почти не двигают
+    const float distance = usual (hit) - found;
+    if (hits < learningHits)
     {
         ++hits;
-        setFound (found + distance * (distance > 0.0f ? 0.5f : 0.25f));
+        setFound (found + distance);
     }
     else
-        // уровень, выше которого около трети ударов: акценты и тихие удары его почти не двигают
-        setFound (found + (distance > 0.0f ? std::min (distance, 0.2f) : std::max (distance, -0.1f)) * weight);
+        setFound (found + std::clamp (distance, -0.1f, 0.2f) * weight);
 }
 
 } // namespace drumit

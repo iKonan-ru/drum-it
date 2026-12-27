@@ -118,7 +118,7 @@ void OnsetDetector::Recent::start (size_t next)
     bins[next] = 0.0f;
 }
 
-bool OnsetDetector::process (const float* frame, int channels, bool unknown)
+bool OnsetDetector::process (const float* frame, int channels, float quietest)
 {
     float peak = 0.0f, topPeak = 0.0f;
     for (int c = 0; c < channels; ++c)
@@ -147,10 +147,9 @@ bool OnsetDetector::process (const float* frame, int channels, bool unknown)
         return false;
     }
 
-    // тише -50 dBFS, на 28 дБ тише недавних ударов или щелчок на 20 дБ тише недавних - наводка
-    const float floor = unknown ? 0.1f : 1.0f;
-    const bool body = peak > std::max ({ 0.00316f * floor, 0.04f * loudest, 2.0f * whole.past });
-    const bool click = topLevel > std::max ({ 0.00158f * floor, 0.1f * topLoudest, 1.5f * top.past, 0.02f * whole.past });
+    // тише порога, на 28 дБ тише недавних ударов или щелчок на 20 дБ тише недавних - наводка
+    const bool body = peak > std::max ({ quietest, 0.04f * loudest, 2.0f * whole.past });
+    const bool click = topLevel > std::max ({ 0.5f * quietest, 0.1f * topLoudest, 1.5f * top.past, 0.02f * whole.past });
     if (! body && ! click)
         return false;
 
@@ -517,15 +516,19 @@ void Dynamics::trackIntervals()
     }
 }
 
-void Dynamics::process (const float* key, float* frame, int channels, bool levelUnknown)
+void Dynamics::process (const float* key, float* frame, int channels, float keyGain, bool levelUnknown)
 {
-    onset = onsets.process (key, channels, levelUnknown);
+    // детектор, нота и звон ищутся в дорожке до выравнивания: на первом ударе оно меняется скачком
+    std::array<float, 2> track {};
+    for (int c = 0; c < channels; ++c)
+        track[static_cast<size_t> (c)] = key[c] / keyGain;
+    onset = onsets.process (track.data(), channels, (levelUnknown ? 0.000316f : 0.00316f) / keyGain);
     trackIntervals();
     transient.next (onset);
     if (mode == Mode::kick)
-        kickTone.process (key, channels, onset);
+        kickTone.process (track.data(), channels, onset);
     else if (mode == Mode::snare)
-        snareRing.process (key, channels, onset);
+        snareRing.process (track.data(), keyGain, channels, onset);
 
     // у хэта сначала смягчается верх атаки, у остальных полоса слушает нетронутый сигнал
     if (topOnly)
@@ -540,7 +543,7 @@ void Dynamics::process (const float* key, float* frame, int channels, bool level
     {
         for (int c = 0; c < channels; ++c)
             frame[c] *= transient.attack;
-        tomBalance.process (key, frame, channels, onset, transient.sinceHit());
+        tomBalance.process (track.data(), keyGain, frame, channels, onset, transient.sinceHit());
         for (int c = 0; c < channels; ++c)
             frame[c] *= transient.tail;
     }

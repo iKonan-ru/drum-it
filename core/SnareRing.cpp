@@ -53,7 +53,7 @@ void SnareRing::restore (const std::array<float, most>& hz)
     count = 0;
 }
 
-void SnareRing::process (const float* key, int channels, bool onset)
+void SnareRing::process (const float* key, float keyGain, int channels, bool onset)
 {
     std::array<float, 2> x {};
     for (size_t c = 0; c < static_cast<size_t> (channels); ++c)
@@ -78,7 +78,7 @@ void SnareRing::process (const float* key, int channels, bool onset)
     if (point >= length)
     {
         now = -1;
-        find();
+        find (activePower / (keyGain * keyGain));
         return;
     }
 
@@ -101,9 +101,9 @@ void SnareRing::process (const float* key, int channels, bool onset)
     }
 }
 
-void SnareRing::find()
+void SnareRing::find (float quietest)
 {
-    if (energy < activePower * static_cast<float> (length))
+    if (energy < quietest * static_cast<float> (length))
         return;
 
     // одиночный тон даёт 1

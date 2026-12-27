@@ -17,14 +17,15 @@ public:
     void prepare (double sampleRate);
     // текущий удар забывается, найденное остаётся
     void reset();
-    void process (const float* key, int channels, bool onset);
+    // key - дорожка до выравнивания громкости, keyGain - выравнивание
+    void process (const float* key, float keyGain, int channels, bool onset);
 
     // Гц, 0 - не найдено; хранится в проекте
     const std::array<float, most>& found() const { return rings; }
     void restore (const std::array<float, most>& hz);
 
 private:
-    void find();
+    void find (float quietest);
 
     static constexpr double firstHz = 200.0, gridHz = 10.0;
     static constexpr size_t bins = 141; // до 1600 Гц
