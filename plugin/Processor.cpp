@@ -11,6 +11,7 @@ constexpr auto formatProperty = "format";
 constexpr int formatVersion = 1;
 constexpr auto autoGainProperty = "auto_gain_db";
 constexpr auto kickToneProperty = "kick_tone_hz";
+constexpr auto hitLevelProperty = "hit_level_db";
 } // namespace
 
 Processor::Processor()
@@ -107,9 +108,10 @@ void Processor::getStateInformation (juce::MemoryBlock& data)
 {
     auto tree = state.copyState();
     tree.setProperty (formatProperty, formatVersion, nullptr);
-    // найденные громкость и тон бочки: проект после открытия звучит так же, а не подстраивается заново
+    // найденные громкость, тон бочки и уровень ударов: проект после открытия звучит так же, а не подстраивается заново
     tree.setProperty (autoGainProperty, core.autoGainDb(), nullptr);
     tree.setProperty (kickToneProperty, core.kickToneHz(), nullptr);
+    tree.setProperty (hitLevelProperty, core.hitLevelDb(), nullptr);
 
     if (const auto xml = tree.createXml())
         copyXmlToBinary (*xml, data);
@@ -126,6 +128,7 @@ void Processor::setStateInformation (const void* data, int size)
     state.replaceState (tree);
     core.restoreAutoGain (static_cast<float> (tree.getProperty (autoGainProperty, 0.0f)));
     core.restoreKickTone (static_cast<float> (tree.getProperty (kickToneProperty, 0.0f)));
+    core.restoreHitLevel (static_cast<float> (tree.getProperty (hitLevelProperty, 0.0f)));
 }
 
 } // namespace drumit

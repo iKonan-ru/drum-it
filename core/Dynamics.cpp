@@ -110,7 +110,7 @@ void OnsetDetector::Recent::start (size_t next)
     bins[next] = 0.0f;
 }
 
-bool OnsetDetector::process (const float* frame, int channels)
+bool OnsetDetector::process (const float* frame, int channels, bool unknown)
 {
     float peak = 0.0f, topPeak = 0.0f;
     for (int c = 0; c < channels; ++c)
@@ -140,8 +140,9 @@ bool OnsetDetector::process (const float* frame, int channels)
     }
 
     // тише -50 dBFS, на 28 дБ тише недавних ударов или щелчок на 20 дБ тише недавних - наводка
-    const bool body = peak > std::max ({ 0.00316f, 0.04f * loudest, 2.0f * whole.past });
-    const bool click = topLevel > std::max ({ 0.00158f, 0.1f * topLoudest, 1.5f * top.past, 0.02f * whole.past });
+    const float floor = unknown ? 0.1f : 1.0f;
+    const bool body = peak > std::max ({ 0.00316f * floor, 0.04f * loudest, 2.0f * whole.past });
+    const bool click = topLevel > std::max ({ 0.00158f * floor, 0.1f * topLoudest, 1.5f * top.past, 0.02f * whole.past });
     if (! body && ! click)
         return false;
 
@@ -470,7 +471,7 @@ float Dynamics::saturation (const Settings& settings)
     return law::blend.apply (part, settings.amount, 0.0f, 1.0f);
 }
 
-void Dynamics::trackIntervals (bool onset)
+void Dynamics::trackIntervals()
 {
     const auto limit = static_cast<int> (rate);
     if (sinceHit < limit)
@@ -488,10 +489,10 @@ void Dynamics::trackIntervals (bool onset)
     }
 }
 
-void Dynamics::process (const float* key, float* frame, int channels)
+void Dynamics::process (const float* key, float* frame, int channels, bool levelUnknown)
 {
-    const bool onset = onsets.process (key, channels);
-    trackIntervals (onset);
+    onset = onsets.process (key, channels, levelUnknown);
+    trackIntervals();
     transient.next (onset);
     if (mode == Mode::kick)
         kickTone.process (key, channels, onset);

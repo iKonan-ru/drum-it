@@ -22,6 +22,15 @@ cmake --build build --config Release --parallel
 Плагин - `build/DrumIT_artefacts/Release/VST3/DrumIT.vst3`. Проверки перед коммитом - `tools/check.sh`,
 сборка и проверка на Windows и macOS - workflow `build`, на каждую отправку в `main`.
 
+Прогон WAV через обработку без DAW:
+
+```
+cmake --build build --config Release --target drumit-render
+build/drumit-render_artefacts/Release/drumit-render snare вход.wav выход.wav --amount 60
+```
+
+Без параметров программа печатает список ключей.
+
 ## Лицензия
 
 [AGPL-3.0](LICENSE). Плагин сделан на [JUCE](https://juce.com), она используется по той же лицензии. Шрифт окна -

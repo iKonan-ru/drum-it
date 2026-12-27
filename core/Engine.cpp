@@ -57,6 +57,8 @@ void Engine::prepare (double sampleRate)
 {
     rate = sampleRate;
 
+    hitLevel.prepare (sampleRate);
+
     int size = 1;
     while (size <= latency (Mode::kick, sampleRate))
         size *= 2;
@@ -64,6 +66,7 @@ void Engine::prepare (double sampleRate)
     mask = size - 1;
     for (auto& channel : history)
         channel.assign (static_cast<size_t> (size), 0.0f);
+    levels.assign (static_cast<size_t> (size), 1.0f);
 
     for (auto* ramp : { &delayFade, &input, &output, &wet, &gainRamp })
         ramp->prepare (sampleRate);
@@ -87,6 +90,7 @@ void Engine::reset()
     saturation.reset();
     peaks.reset();
     space.reset();
+    hitLevel.reset();
     writeAt = 0;
     untilControl = 0;
     filling = 0;
@@ -105,6 +109,37 @@ void Engine::restoreKickTone (float hz)
     shownTone.store (hz);
     restoredTone.store (hz);
     restoringTone.store (true);
+}
+
+void Engine::restoreHitLevel (float db)
+{
+    shownHit.store (db);
+    restoredHit.store (db);
+    restoringHit.store (true);
+}
+
+// Выравнивание громкости меняется плавно, и только перед внезапно громким ударом снижается сразу
+void Engine::follow()
+{
+    if (restoringHit.exchange (false))
+    {
+        hitLevel.restore (restoredHit.load());
+        levelDb = hitLevel.gainDb();
+    }
+    shownHit.store (hitLevel.foundDb(), std::memory_order_relaxed);
+
+    // при Amount 0 выравнивать нечего: сигнал остаётся исходным до последнего бита
+    const float wanted = active.amount > 0.0f ? hitLevel.gainDb() : 0.0f;
+    const float step = static_cast<float> (Tone::controlStep * 40.0 / rate); // 40 дБ в секунду
+    levelDb = fresh || (wanted < levelDb && hitLevel.urgent()) ? wanted : std::clamp (wanted, levelDb - step, levelDb + step);
+    level = levelGoal;
+    levelGoal = toGain (levelDb);
+    if (fresh)
+    {
+        level = levelGoal;
+        std::fill (levels.begin(), levels.end(), level);
+    }
+    levelStep = (levelGoal - level) / static_cast<float> (Tone::controlStep);
 }
 
 void Engine::control (bool switching)
@@ -171,6 +206,7 @@ void Engine::process (float* const* audio, int channels, int frames, const Setti
         output.snap (toGain (settings.outputDb));
         wet.snap (wantedWet());
         lead = lookahead (active.mode, rate);
+        shaping = latency (active.mode, rate) - lead;
     }
 
     input.set (toGain (settings.inputDb));
@@ -193,6 +229,7 @@ void Engine::process (float* const* audio, int channels, int frames, const Setti
         {
             active = settings;
             lead = lookahead (active.mode, rate);
+            shaping = latency (active.mode, rate) - lead;
             saturation.reset();
             peaks.reset();
             space.reset();
@@ -207,6 +244,7 @@ void Engine::process (float* const* audio, int channels, int frames, const Setti
         if (--untilControl < 0)
         {
             control (active.mode != settings.mode);
+            follow();
             fresh = false;
             untilControl = Tone::controlStep - 1;
             reduction = std::max (reduction, dynamics.reduction());
@@ -217,6 +255,14 @@ void Engine::process (float* const* audio, int channels, int frames, const Setti
         const float outputGain = output.next();
         const float amount = wet.next();
         const float correction = gainRamp.next();
+
+        // громкость на входе обработки и та же - к моменту, когда звук прошёл насыщение и контроль пиков
+        level += levelStep;
+        levels[static_cast<size_t> (writeAt)] = level;
+        const auto levelAt = [&] (int back) { return levels[static_cast<size_t> ((writeAt - back) & mask)]; };
+        const float levelInside = levelAt (saturates (active.mode) ? Shaper::latency : 0);
+        const float levelAfter = levelAt (shaping);
+        float peak = 0.0f;
 
         std::array<float, maxChannels> key {}, dryFrame {}, before {}, frame {};
 
@@ -231,22 +277,37 @@ void Engine::process (float* const* audio, int channels, int frames, const Setti
             if (nextDelay != delay)
                 dry += (at (nextDelay) - dry) * fade;
 
-            key[static_cast<size_t> (c)] = audio[c][i] * inputGain;
+            peak = std::max (peak, std::abs (audio[c][i]));
+            key[static_cast<size_t> (c)] = audio[c][i] * inputGain * level;
             dryFrame[static_cast<size_t> (c)] = dry;
             before[static_cast<size_t> (c)] = dry * inputGain;
             frame[static_cast<size_t> (c)] = at (lead) * inputGain;
         }
 
+        // выравнивание - только вокруг того, что зависит от громкости: фильтры и комната помнят прошлый звук
+        // и при смене множителя дали бы толчок
+        const auto scale = [&] (float gain) {
+            for (auto& x : frame)
+                x *= gain;
+        };
+
         tone.processCut (frame.data(), channels);
-        dynamics.process (key.data(), frame.data(), channels);
+        scale (level);
+        dynamics.process (key.data(), frame.data(), channels, hitLevel.foundDb() == 0.0f);
+        hitLevel.process (peak, dynamics.hit());
         if (saturates (active.mode))
             saturation.process (frame.data(), channels);
+        scale (1.0f / levelInside);
         tone.process (frame.data(), channels);
         if (active.mode == Mode::snare || active.mode == Mode::percussion)
             space.process (frame.data(), channels);
         if (limitsPeaks (active.mode))
+        {
+            scale (levelInside);
             peaks.process (frame.data(), channels);
-        autoGain.measure (before.data(), frame.data(), channels);
+            scale (1.0f / levelAfter);
+        }
+        autoGain.measure (before.data(), frame.data(), channels, levelAfter);
 
         for (int c = 0; c < channels; ++c)
         {

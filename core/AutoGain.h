@@ -20,7 +20,8 @@ public:
     // ручки повернули - снова быстрая подстройка
     void hurry() { settled = false; }
 
-    void measure (const float* before, const float* after, int channels);
+    // level - множитель выравнивания: порог тишины не зависит от громкости дорожки
+    void measure (const float* before, const float* after, int channels, float level);
     // раз в samples отсчётов
     void adapt (int samples);
     float correctionDb() const { return correction; }

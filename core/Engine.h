@@ -6,6 +6,7 @@
 
 #include "AutoGain.h"
 #include "Dynamics.h"
+#include "HitLevel.h"
 #include "Ramp.h"
 #include "Settings.h"
 #include "Shaper.h"
@@ -35,14 +36,19 @@ public:
     // найденный тон бочки, Гц; 0 - ещё нет
     float kickToneHz() const { return shownTone.load (std::memory_order_relaxed); }
     void restoreKickTone (float hz);
+    // пик обычного удара на входе, dBFS; 0 - ещё нет
+    float hitLevelDb() const { return shownHit.load (std::memory_order_relaxed); }
+    void restoreHitLevel (float db);
     // наибольшее подавление за последний блок, дБ
     float reductionDb() const { return shownReduction.load (std::memory_order_relaxed); }
 
 private:
     void control (bool switching);
+    void follow();
 
     double rate = 0.0;
     std::array<std::vector<float>, maxChannels> history;
+    std::vector<float> levels; // множители выравнивания: на выходе вычитается ровно то, что прибавлено
     int mask = 0, writeAt = 0;
     int delay = 0, nextDelay = 0;
     Ramp delayFade, input, output, wet;
@@ -52,11 +58,15 @@ private:
     Shaper saturation { Shaper::Curve::saturation }, peaks { Shaper::Curve::peaks };
     Space space;
     AutoGain autoGain;
+    HitLevel hitLevel;
+    float levelDb = 0.0f, level = 1.0f, levelGoal = 1.0f, levelStep = 0.0f;
     Ramp gainRamp;
     std::atomic<float> shownGain { 0.0f }, restoredGain { 0.0f };
     std::atomic<float> shownTone { 0.0f }, restoredTone { 0.0f }, shownReduction { 0.0f };
-    std::atomic<bool> restoring { false }, restoringTone { false };
+    std::atomic<float> shownHit { 0.0f }, restoredHit { 0.0f };
+    std::atomic<bool> restoring { false }, restoringTone { false }, restoringHit { false };
     int lead = 0; // опережение детектора: обработка читает звук раньше, чем он выйдет
+    int shaping = 0; // задержка насыщения и контроля пиков
     int untilControl = 0;
     int filling = 0; // отсчётов до возврата обработки: новые линии задержки ещё пусты
     bool fresh = true;

@@ -58,7 +58,6 @@ private:
     void openModes();
     void openMenu();
     void closeMenu();
-    void updateLevelHint (float peakDb, float seconds);
     void setChoice (const juce::String& id, int index);
 
     juce::RangedAudioParameter& parameter (const juce::String& id) const;
@@ -92,8 +91,6 @@ private:
     std::unique_ptr<Overlay> overlay;
     juce::String gainText;
     Settings shown;
-    float hintPeak = -100.0f, hintAge = 0.0f;
-    int hint = 0; // -1 тихо, 1 громко
 
     juce::TooltipWindow tooltips { this, 550 };
     std::unique_ptr<juce::ParameterAttachment> modeWatch;

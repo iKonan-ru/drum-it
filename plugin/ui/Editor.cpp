@@ -204,7 +204,7 @@ void Content::addCommon()
     outputMeter->setTooltip (ru ("Out\nПики на выходе. Красная лампа - выше 0 dBFS, щелчок её гасит."));
     labels.push_back ({ "Out", 934, 493, 12.5f });
 
-    const auto inputHint = ru ("Уровень перед обработкой: выше - сильнее работают компрессор и насыщение."),
+    const auto inputHint = ru ("Раскачка: выше - сильнее работают компрессор и насыщение. Громкость самой дорожки плагин учитывает сам."),
                outputHint = ru ("Итоговая громкость, всегда последняя в цепочке.");
     auto& input = add<Dial> ({}, parameter (id::input), "Input", inputHint, Dial::trim (false), juce::Point<float> (63, 565), artwork);
     auto& output = add<Dial> ({}, parameter (id::output), "Output", outputHint, Dial::trim (true), juce::Point<float> (897, 565), artwork);
@@ -471,33 +471,16 @@ void Content::refresh()
     }
 }
 
-void Content::updateLevelHint (float peakDb, float seconds)
-{
-    // наибольший пик за 2 с активной игры; в паузе подсказка гаснет
-    hintAge += seconds;
-    if (peakDb > -50.0f && (peakDb >= hintPeak || hintAge > 2.0f))
-    {
-        hintPeak = peakDb;
-        hintAge = 0.0f;
-    }
-    else if (hintAge > 2.0f)
-        hintPeak = -100.0f;
-
-    const int wanted = hintPeak <= -50.0f || mode == 0 ? 0 : hintPeak < -30.0f ? -1 : hintPeak > -3.0f ? 1 : 0;
-    if (std::exchange (hint, wanted) != wanted)
-        repaint (10, 470, 60, 30);
-    inputMeter->setTooltip (ru (hint < 0   ? "In\nВход тихий: пики ниже -30 dBFS. Прибавьте Input."
-                                : hint > 0 ? "In\nВход громкий: пики выше -3 dBFS. Убавьте Input."
-                                           : "In\nПики на входе после Input. Красная лампа - выше 0 dBFS, щелчок её гасит."));
-}
-
 void Content::update (float seconds)
 {
     const auto toDb = [] (float gain) { return juce::Decibels::gainToDecibels (gain, -100.0f); };
     const float input = toDb (processor.monitor.inputPeak.exchange (0.0f));
     inputMeter->update (input, seconds);
     outputMeter->update (toDb (processor.monitor.outputPeak.exchange (0.0f)), seconds);
-    updateLevelHint (input, seconds);
+
+    const float hit = processor.engine().hitLevelDb();
+    inputMeter->setTooltip (ru ("In\nПики на входе после Input. Красная лампа - выше 0 dBFS, щелчок её гасит.")
+                            + (hit == 0.0f ? juce::String() : ru (" Обычный удар на дорожке ") + withMinus (juce::String (hit, 0)) + ru (" dBFS, обработка подстроена под него.")));
     if (reductionMeter != nullptr)
         reductionMeter->update (processor.engine().reductionDb(), seconds);
 
@@ -559,7 +542,7 @@ void Content::paint (juce::Graphics& g)
     for (const auto& label : labels)
         drawText (g, label.text, label.x, label.y, label.size,
                   label.main && shown.bypass ? label.colour.withMultipliedAlpha (0.42f) : label.colour, label.place, label.spacing);
-    drawText (g, "In", 28, 493, 12.5f, hint != 0 ? colour::gold : colour::ink);
+    drawText (g, "In", 28, 493, 12.5f, colour::ink);
     drawText (g, gainText, 711, 588, 12.5f, colour::dim, juce::Justification::centredLeft);
 
     if (! characters.empty())

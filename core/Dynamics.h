@@ -22,7 +22,8 @@ class OnsetDetector
 public:
     void prepare (double sampleRate);
     void reset();
-    bool process (const float* frame, int channels);
+    // unknown - громкость дорожки ещё не найдена: удары ищутся и на 20 дБ тише обычного порога
+    bool process (const float* frame, int channels, bool unknown = false);
 
 private:
     // максимумы по отрезкам в 1 мс
@@ -115,7 +116,9 @@ public:
     void reset();
     void update (const Settings& settings, int lookahead, int controlStep);
     // key - вход без задержки: по нему ищется начало удара
-    void process (const float* key, float* frame, int channels);
+    void process (const float* key, float* frame, int channels, bool levelUnknown);
+    // на последнем отсчёте начался удар
+    bool hit() const { return onset; }
     // подавление компрессора, дБ; в режимах без него - приглушение резких частот
     float reduction() const;
 
@@ -132,7 +135,7 @@ public:
     KickTone kickTone;
 
 private:
-    void trackIntervals (bool onset);
+    void trackIntervals();
 
     double rate = 0.0;
     Mode mode = Mode::none;
@@ -149,6 +152,7 @@ private:
     bool topOnly = false;
     int sinceHit = 0, lastInterval = 0;
     bool dense = false;
+    bool onset = false;
 };
 
 } // namespace drumit

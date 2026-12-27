@@ -57,11 +57,12 @@ void AutoGain::restore (float db)
     settled = true;
 }
 
-void AutoGain::measure (const float* before, const float* after, int channels)
+void AutoGain::measure (const float* before, const float* after, int channels, float level)
 {
     double plain = 0.0;
     for (int c = 0; c < channels; ++c)
         plain = std::max (plain, static_cast<double> (before[c]) * before[c]);
+    plain *= static_cast<double> (level) * level;
     gate += (plain - gate) * gateStep;
 
     const double a = meterBefore.power (before, channels);
