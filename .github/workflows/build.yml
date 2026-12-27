@@ -59,7 +59,7 @@ jobs:
             ditto -xk pluginval.zip .
             app=pluginval.app/Contents/MacOS/pluginval
           else
-            unzip -q pluginval.zip
+            7z x -bso0 pluginval.zip
             app=./pluginval.exe
           fi
           "$app" validate --strictness-level 10 build/DrumIT_artefacts/Release/VST3/DrumIT.vst3
