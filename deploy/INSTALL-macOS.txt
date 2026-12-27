@@ -7,6 +7,8 @@ Drum/IT для macOS 15 и новее (Apple Silicon и Intel)
 3. Плагин не заверен Apple, поэтому macOS блокирует скачанный файл. Один раз выполните в Терминале:
    xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/DrumIT.vst3
 4. Откройте DAW: плагин DrumIT производителя Miligany.
+   Если Cubase раньше отклонил плагин: Studio - VST Plug-in Manager, верните DrumIT из списка
+   заблокированных (Blocklist) и обновите список плагинов.
 
 Обновление: щелчок по логотипу Drum/IT в окне плагина, затем Check now. Терминал больше не нужен.
 Новая версия начинает работать после перезапуска DAW.
