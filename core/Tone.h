@@ -15,6 +15,8 @@ public:
     void reset();
     // раз в controlStep отсчётов от начала потока: результат не зависит от размера блока DAW
     void update (const Settings& settings);
+    // срез - до динамики, полосы и ширина - после неё
+    void processCut (float* frame, int channels);
     void process (float* frame, int channels);
 
     static constexpr int controlStep = 16;

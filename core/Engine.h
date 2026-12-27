@@ -3,6 +3,7 @@
 #include <array>
 #include <vector>
 
+#include "Dynamics.h"
 #include "Ramp.h"
 #include "Settings.h"
 #include "Tone.h"
@@ -10,7 +11,7 @@
 namespace drumit
 {
 
-// Один канал сведения. Пока: эквализация режима, уровни, обход и задержка.
+// Один канал сведения. Пока: эквализация и динамика режима, уровни, обход и задержка.
 class Engine
 {
 public:
@@ -32,6 +33,7 @@ private:
     Ramp delayFade, input, output, wet;
     Settings active; // действующие настройки: новый режим вступает, когда обработка заглушена
     Tone tone;
+    Dynamics dynamics;
     int untilControl = 0;
     bool fresh = true;
 };

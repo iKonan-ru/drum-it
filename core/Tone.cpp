@@ -141,25 +141,23 @@ void Tone::update (const Settings& settings)
     move (side, widthDb == 0.0f ? 1.0f : std::pow (10.0f, widthDb / 20.0f));
 }
 
-void Tone::process (float* frame, int channels)
+void Tone::processCut (float* frame, int channels)
 {
-    const float cutAmount = cutMix.next();
-    const float sideGain = side.next();
+    const float amount = cutMix.next();
     cut.advance();
-    for (auto& band : bands)
-        band.advance();
 
     for (int c = 0; c < channels; ++c)
+        frame[c] += (cut.process (static_cast<size_t> (c), frame[c]) - frame[c]) * amount;
+}
+
+void Tone::process (float* frame, int channels)
+{
+    const float sideGain = side.next();
+    for (auto& band : bands)
     {
-        const auto channel = static_cast<size_t> (c);
-        float x = frame[c];
-
-        const float low = cut.process (channel, x);
-        x += (low - x) * cutAmount;
-        for (auto& band : bands)
-            x = band.process (channel, x);
-
-        frame[c] = x;
+        band.advance();
+        for (int c = 0; c < channels; ++c)
+            frame[c] = band.process (static_cast<size_t> (c), frame[c]);
     }
 
     if (channels == 2 && sideGain != 1.0f)

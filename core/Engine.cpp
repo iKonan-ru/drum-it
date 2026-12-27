@@ -10,14 +10,30 @@ namespace
 {
 // поиск начала удара 3 мс и запас 1 мс для Offset сэмпла
 constexpr double detectorSeconds = 0.004;
+// опережение, чтобы атака поднималась вместе с ударом, а не после него
+constexpr double attackSeconds = 0.001;
 
 float toGain (float db) { return db == 0.0f ? 1.0f : std::pow (10.0f, db / 20.0f); }
 } // namespace
 
 int Engine::latency (Mode mode, double sampleRate)
 {
-    const bool detects = mode == Mode::kick || mode == Mode::snare;
-    return detects ? static_cast<int> (std::ceil (sampleRate * detectorSeconds)) : 0;
+    switch (mode)
+    {
+        case Mode::kick:
+        case Mode::snare:
+            return static_cast<int> (std::ceil (sampleRate * detectorSeconds));
+        case Mode::hiHat:
+        case Mode::toms:
+        case Mode::room:
+        case Mode::percussion:
+            return static_cast<int> (sampleRate * attackSeconds);
+        case Mode::none:
+        case Mode::overheads:
+        case Mode::drumBus:
+            break;
+    }
+    return 0;
 }
 
 void Engine::prepare (double sampleRate)
@@ -36,6 +52,7 @@ void Engine::prepare (double sampleRate)
         ramp->prepare (sampleRate);
 
     tone.prepare (sampleRate);
+    dynamics.prepare (sampleRate);
     reset();
 }
 
@@ -45,6 +62,7 @@ void Engine::reset()
         std::fill (channel.begin(), channel.end(), 0.0f);
 
     tone.reset();
+    dynamics.reset();
     writeAt = 0;
     untilControl = 0;
     fresh = true;
@@ -54,13 +72,10 @@ void Engine::process (float* const* audio, int channels, int frames, const Setti
 {
     const int wantedDelay = latency (settings.mode, rate);
 
-    if (fresh)
+    // смена режима: обработка с прежними настройками гаснет, перестраивается и возвращается
+    if (fresh || active.mode == settings.mode)
         active = settings;
 
-    // смена режима: обработка гаснет, перестраивается и возвращается
-    const Mode previous = active.mode;
-    active = settings;
-    active.mode = previous;
     const auto wantedWet = [&] {
         // до выбора режима сигнал проходит без изменений, как при обходе
         const bool dry = settings.bypass || active.mode == Mode::none || active.mode != settings.mode;
@@ -94,7 +109,7 @@ void Engine::process (float* const* audio, int channels, int frames, const Setti
 
         if (active.mode != settings.mode && wet.value() == 0.0f)
         {
-            active.mode = settings.mode;
+            active = settings;
             untilControl = 0;
         }
         wet.set (wantedWet());
@@ -102,6 +117,7 @@ void Engine::process (float* const* audio, int channels, int frames, const Setti
         if (--untilControl < 0)
         {
             tone.update (active);
+            dynamics.update (active, latency (active.mode, rate), Tone::controlStep);
             untilControl = Tone::controlStep - 1;
         }
 
@@ -110,7 +126,7 @@ void Engine::process (float* const* audio, int channels, int frames, const Setti
         const float outputGain = output.next();
         const float amount = wet.next();
 
-        std::array<float, maxChannels> dryFrame {}, frame {};
+        std::array<float, maxChannels> key {}, dryFrame {}, frame {};
 
         for (int c = 0; c < channels; ++c)
         {
@@ -123,10 +139,13 @@ void Engine::process (float* const* audio, int channels, int frames, const Setti
             if (nextDelay != delay)
                 dry += (at (nextDelay) - dry) * fade;
 
+            key[static_cast<size_t> (c)] = audio[c][i] * inputGain;
             dryFrame[static_cast<size_t> (c)] = dry;
             frame[static_cast<size_t> (c)] = dry * inputGain;
         }
 
+        tone.processCut (frame.data(), channels);
+        dynamics.process (key.data(), frame.data(), channels);
         tone.process (frame.data(), channels);
 
         for (int c = 0; c < channels; ++c)
