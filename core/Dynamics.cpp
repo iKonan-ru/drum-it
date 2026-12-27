@@ -64,7 +64,10 @@ const ModeDynamics& dynamicsOf (Mode mode)
         // Size
         t[6] = { -1, 1, {}, { -3, 0, 2.5f }, { 0, 85, 130, 380 }, {}, {}, {} };
         t[7] = { 1, -1, { -3, 0, 2.5f }, {}, { 14, 0, 0, 0 }, {}, {}, all ({ -18, 1.5f, 15, 70, 0, 1.5f }), { 0.04f, 0.04f, 0.04f } };
-        t[8].main = all ({ -18, 1.6f, 28, 105, 85, 0 });
+        // порог ниже, чем у отдельных барабанов: микс между ударами намного тише самих ударов
+        // Punch
+        t[8] = { 1, -1, { -2.5f, 0, 3 }, {}, { 22, 0, 0, 0 }, {}, {}, {}, {} };
+        t[8].main = all ({ -26, 2, 28, 105, 85, 0 });
 
         const auto band = [&] (size_t mode, size_t i, DynamicBand::Setup b, std::array<float, 3> limit) {
             t[mode].bands[i] = b;
@@ -75,8 +78,8 @@ const ModeDynamics& dynamicsOf (Mode mode)
         t[2].bandsFrom = 18.0; // звон, а не сам удар
         band (3, 0, { 7200, 1.1, 0.7, 48, 0, true }, {});
         band (4, 0, { 360, 1.1 }, { 2, 2, 2 });
-        band (5, 0, { 4300, 1.8, 2, 75, 0, true }, {});
-        band (5, 1, { 8500, 1.1, 1, 100, 0, true }, {});
+        band (5, 0, { 4300, 1.8, 2, 75, 0, true, 1.5f, 0.8f }, {});
+        band (5, 1, { 8500, 1.1, 1, 100, 0, true, 1.5f, 0.8f }, {});
         band (6, 0, { 6800, 1.2, 5, 90, 0, true }, { 2, 2, 2 });
         band (7, 0, { 3100, 1.2, 1.5, 65 }, { 1.5f, 1.5f, 1.5f });
         return t;
@@ -369,7 +372,7 @@ void Dynamics::update (const Settings& settings, int lookahead, int controlStep)
         // у бочки Punch поднимает удар, а щелчком выше 800 Гц занимается Click
         mode == Mode::kick ? topSplit.set (Shape::highPass, rate, 800.0, 0.5, 0.0, 0)
                            : topSplit.set (Shape::highPass, rate, 3000.0, 0.7, 0.0, 0);
-        parallelTop.set (Shape::lowPass, rate, 7500.0, 0.7, 0.0, 0);
+        parallelTop.set (Shape::lowPass, rate, 14000.0, 0.7, 0.0, 0);
     }
     fresh = false;
 
@@ -407,12 +410,12 @@ void Dynamics::update (const Settings& settings, int lookahead, int controlStep)
     for (auto& limit : limits)
         limit = law::eq.apply (limit, amount, 0.0f, 6.0f);
 
-    // вместе не глубже: Softness с атакой верха - 5 дБ, две полосы оверхедов - 4 дБ
+    // вместе не глубже: Softness с атакой верха - 5 дБ, две полосы оверхедов - 6 дБ
     if (mode == Mode::hiHat)
         limits[0] = std::min (limits[0], std::max (0.0f, 5.0f + attackDb));
-    else if (mode == Mode::overheads && limits[0] + limits[1] > 4.0f)
+    else if (mode == Mode::overheads && limits[0] + limits[1] > 6.0f)
     {
-        const float scale = 4.0f / (limits[0] + limits[1]);
+        const float scale = 6.0f / (limits[0] + limits[1]);
         limits[0] *= scale;
         limits[1] *= scale;
     }
@@ -452,13 +455,15 @@ void Dynamics::update (const Settings& settings, int lookahead, int controlStep)
     float part = 0.0f;
     if (mode == Mode::room)
     {
-        part = law::blend.apply (Range3 { 0, 0.12f, 0.40f }.at (knob (0)), amount, 0.0f, 0.55f);
-        parallel.set ({ -24, 6, 14, 150, 90, 10, 4 });
+        part = law::blend.apply (Range3 { 0, 0.25f, 0.7f }.at (knob (0)), amount, 0.0f, 0.85f);
+        // отпускает быстро, чтобы хвост комнаты поднимался между ударами
+        parallel.set ({ -34, 6, 8, 60, 90, 18, 12 });
     }
     else if (mode == Mode::drumBus)
     {
-        part = law::blend.apply (Range3 { 0, 0.06f, 0.25f }.at (knob (2)), amount, 0.0f, 0.35f);
-        parallel.set ({ -24, 5, 12, 90, 100, 8, 3 });
+        part = law::blend.apply (Range3 { 0, 0.12f, 0.5f }.at (knob (2)), amount, 0.0f, 0.8f);
+        // бочка ветвью почти не управляет: иначе хэт дышал бы вслед за ней
+        parallel.set ({ -34, 5, 12, 90, 300, 18, 10 });
     }
     parallel.adapt (controlStep);
     restart ? share.snap (part) : share.set (part);
@@ -489,7 +494,7 @@ float Dynamics::saturation (const Settings& settings)
 {
     // у Drum Bus долю задаёт ручка Color
     const float part = settings.mode == Mode::drumBus
-                           ? Range3 { 0, 0.04f, 0.14f }.at (settings.macros[3])
+                           ? Range3 { 0, 0.15f, 0.6f }.at (settings.macros[3])
                            : dynamicsOf (settings.mode).saturation[static_cast<size_t> (settings.character)];
     return law::blend.apply (part, settings.amount, 0.0f, 1.0f);
 }

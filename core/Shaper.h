@@ -101,6 +101,7 @@ public:
 
     // одинакова для Standard и High Quality и для всех частот проекта
     static constexpr int latency = 17;
+    static constexpr float usualDrive = 1.5848932f, busDrive = 2.5118864f; // +4 и +8 дБ
 
     explicit Shaper (Curve c) : curve (c) {}
 
@@ -119,8 +120,10 @@ public:
         fresh = true;
     }
 
-    void set (float part, bool highQuality)
+    // drive - раскачка насыщения перед кривой; громкость тихого звука от неё не меняется
+    void set (float part, bool highQuality, float newDrive = usualDrive)
     {
+        drive = newDrive;
         wantedStages = std::max (0, (highQuality ? 2 : 1) - lower);
         wantedShare = part;
 
@@ -145,17 +148,14 @@ public:
         const float part = share.next();
 
         for (int c = 0; c < count; ++c)
-            frame[c] = channels[static_cast<size_t> (c)].process (frame[c], part, stages, curve);
+            frame[c] = channels[static_cast<size_t> (c)].process (frame[c], part, stages, curve, drive);
     }
 
 private:
-    static float extra (float x, Curve curve)
+    static float extra (float x, Curve curve, float drive)
     {
         if (curve == Curve::saturation)
-        {
-            constexpr float drive = 1.5848932f; // +4 дБ
             return std::tanh (x * drive) / drive - x;
-        }
 
         // Колено от -12 dBFS, предел -7 dBFS при обычном ударе -8 dBFS: задевает пики каждого удара,
         // но оставляет место для Punch и акцентов
@@ -189,20 +189,20 @@ private:
             dry = {};
         }
 
-        float process (float x, float part, int stages, Curve curve)
+        float process (float x, float part, int stages, Curve curve, float drive)
         {
             float add = 0.0f;
             int missing = latency;
 
             if (stages == 0)
-                add = extra (x, curve);
+                add = extra (x, curve, drive);
             else
             {
                 auto pair = first.up (x);
                 missing -= 13;
 
                 if (stages == 1)
-                    pair = { extra (pair[0], curve), extra (pair[1], curve) };
+                    pair = { extra (pair[0], curve, drive), extra (pair[1], curve, drive) };
                 else
                 {
                     missing -= 4;
@@ -210,7 +210,7 @@ private:
                     {
                         const auto fine = second.up (y);
                         y = second.down (held[0], held[1]);
-                        held = { extra (fine[0], curve), extra (fine[1], curve) };
+                        held = { extra (fine[0], curve, drive), extra (fine[1], curve, drive) };
                     }
                 }
                 add = first.down (pair[0], pair[1]);
@@ -226,7 +226,7 @@ private:
 
     Curve curve;
     int lower = 0, stages = 1, wantedStages = 1;
-    float wantedShare = 0.0f;
+    float wantedShare = 0.0f, drive = usualDrive;
     bool fresh = true;
     Ramp share;
     std::array<Channel, 2> channels;

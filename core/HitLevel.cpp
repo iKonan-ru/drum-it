@@ -8,7 +8,7 @@ namespace drumit
 
 namespace
 {
-constexpr float quietest = -60.0f, highest = -0.1f; // 0 занят под "не найдено"
+constexpr float quietest = -60.0f, highest = 24.0f; // внутри DAW звук бывает и громче 0 dBFS
 constexpr float surpriseDb = 9.0f;
 constexpr float farDb = 15.0f; // тише обычного удара на столько - наводка или призрачный удар
 constexpr int learningHits = 8;
@@ -42,6 +42,9 @@ void HitLevel::restore (float peakDb)
 void HitLevel::setFound (float db)
 {
     found = std::clamp (db, quietest, highest);
+    // 0 занят под "не найдено"
+    if (std::abs (found) < 0.05f)
+        found = -0.05f;
     surprise = std::pow (10.0f, (found + surpriseDb) / 20.0f);
 }
 

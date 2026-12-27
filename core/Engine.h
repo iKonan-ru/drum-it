@@ -76,6 +76,7 @@ private:
     std::array<std::atomic<float>, SnareRing::most> shownRings {}, restoredRings {};
     std::atomic<bool> restoringRings { false };
     Ramp gainRamp;
+    Ramp peakRoom; // во сколько раз ниже становится звук перед контролем пиков
     std::atomic<float> shownGain { 0.0f }, restoredGain { 0.0f };
     std::atomic<float> shownTone { 0.0f }, restoredTone { 0.0f }, shownReduction { 0.0f };
     std::atomic<float> shownHit { 0.0f }, restoredHit { 0.0f };

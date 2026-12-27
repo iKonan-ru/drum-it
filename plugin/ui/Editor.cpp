@@ -23,7 +23,7 @@ const char* hintOf (int mode, int macro)
         { "Плотность тарелок.", "Сдерживает резкие крэши.", "Блеск на верхах.", "Ширина стерео, центр не меняется." },
         { "Подмес сильно сжатой комнаты.", "Слышимая длина комнаты.", "Темнее или ярче.", "Ширина комнаты." },
         { "Тело ручных барабанов.", "Насколько выделяется каждый удар.", "Яркость шейкера и бубна.", "Короткая комната." },
-        { "Склейка: предел общей компрессии.", "Больше - удар дольше проходит до сжатия. Работает, когда Glue выше нуля.",
+        { "Склейка: предел общей компрессии.", "Начало каждого удара: мягче или сильнее.",
           "Подмес плотной параллельной ветви.", "Насыщение, тепло." },
     } };
     return list[static_cast<size_t> (mode - 1)][static_cast<size_t> (macro)];
@@ -179,7 +179,6 @@ void Content::handleAsyncUpdate()
     characters.clear();
     qualities.clear();
     labels.clear();
-    busPunch = nullptr;
     reductionMeter = nullptr;
     widgets.clear();
 
@@ -320,8 +319,6 @@ void Content::addMode()
         main.push_back (&dial);
         main.push_back (&number);
         labels.push_back ({ names[i], x, 229, 19, colour::ink, juce::Justification::centred, true });
-        if (kind == Mode::drumBus && i == 1)
-            busPunch = &dial;
     }
 
     reductionMeter = &add<Meter> ({ 896, 174, 18, 294 }, Meter::Kind::reduction);
@@ -912,11 +909,6 @@ void Content::refresh()
         button->setToggleState (index == shown.character, juce::dontSendNotification);
     for (auto& [button, index] : qualities)
         button->setToggleState ((index == 1) == shown.highQuality, juce::dontSendNotification);
-    if (busPunch != nullptr)
-    {
-        busPunch->setEnabled (shown.macros[0] > 0.0f);
-        busPunch->repaint();
-    }
 }
 
 void Content::update (float seconds)

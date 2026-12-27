@@ -110,7 +110,6 @@ private:
     std::vector<std::unique_ptr<juce::ButtonParameterAttachment>> toggles;
     std::vector<juce::Component*> main;             // гаснут при Bypass
     std::vector<std::pair<Button*, int>> characters, qualities;
-    juce::Component* busPunch = nullptr;            // Punch не работает, пока Glue на нуле
     Meter* inputMeter = nullptr;
     Meter* outputMeter = nullptr;
     Meter* reductionMeter = nullptr;

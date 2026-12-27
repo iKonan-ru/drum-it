@@ -9,8 +9,6 @@ namespace drumit
 namespace
 {
 constexpr float activePower = 1.0e-5f; // -50 dBFS
-constexpr float slope = 0.5f;
-constexpr float allowedAboveUsual = 3.0f; // полоса относительно своего среднего
 
 float onePole (double ms, double sampleRate)
 {
@@ -84,10 +82,10 @@ void DynamicBand::process (float* frame, int channels, bool allowed)
                 usualDb = ratioDb;
             usualKnown = true;
             usualDb += (ratioDb - usualDb) * usualStep;
-            limit = usualDb + allowedAboveUsual;
+            limit = usualDb + setup.aboveUsualDb;
         }
         if (allowed)
-            wanted = std::clamp ((ratioDb - limit) * slope, 0.0f, setup.limitDb);
+            wanted = std::clamp ((ratioDb - limit) * setup.slope, 0.0f, setup.limitDb);
     }
 
     cutDb += (wanted - cutDb) * (wanted > cutDb || (setup.tailOnly && ! allowed) ? rise : fall);

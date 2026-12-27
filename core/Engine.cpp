@@ -29,9 +29,11 @@ int lookahead (Mode mode, double sampleRate)
         case Mode::percussion:
             // вместе с одной нелинейностью - те же 1 мс
             return static_cast<int> (sampleRate * attackSeconds) - Shaper::latency;
+        case Mode::drumBus:
+            // нелинейностей две, вместе с ними - те же 1 мс
+            return static_cast<int> (sampleRate * attackSeconds) - 2 * Shaper::latency;
         case Mode::none:
         case Mode::overheads:
-        case Mode::drumBus:
             break;
     }
     return 0;
@@ -75,7 +77,7 @@ void Engine::prepare (double sampleRate)
         channel.assign (static_cast<size_t> (size), 0.0f);
     levels.assign (static_cast<size_t> (size), 1.0f);
 
-    for (auto* ramp : { &delayFade, &input, &output, &wet, &gainRamp })
+    for (auto* ramp : { &delayFade, &input, &output, &wet, &gainRamp, &peakRoom })
         ramp->prepare (sampleRate);
 
     tone.prepare (sampleRate);
@@ -206,9 +208,14 @@ void Engine::control (bool switching)
     shownTone.store (dynamics.kickTone.found(), std::memory_order_relaxed);
     for (size_t i = 0; i < shownRings.size(); ++i)
         shownRings[i].store (dynamics.snareRing.found()[i], std::memory_order_relaxed);
-    saturation.set (saturates (settings.mode) ? Dynamics::saturation (settings) : 0.0f, settings.highQuality);
+    saturation.set (saturates (settings.mode) ? Dynamics::saturation (settings) : 0.0f, settings.highQuality,
+                    settings.mode == Mode::drumBus ? Shaper::busDrive : Shaper::usualDrive);
     // пока громкость дорожки не найдена, предел стоял бы не на своём месте
     peaks.set (limitsPeaks (settings.mode) && hitLevel.foundDb() != 0.0f ? std::min (settings.amount / 50.0f, 1.0f) : 0.0f, settings.highQuality);
+
+    // у Drum Bus предел пиков поднимается вместе с Punch, иначе он съел бы прибавку удара
+    const float room = settings.mode == Mode::drumBus ? toGain (-std::max (0.0f, Dynamics::shifts (settings)[0].db)) : 1.0f;
+    fresh ? peakRoom.snap (room) : peakRoom.set (room);
 
     if (settings.mode == Mode::snare)
     {
@@ -317,6 +324,7 @@ void Engine::process (float* const* audio, int channels, int frames, const Setti
         const float outputGain = output.next();
         const float amount = wet.next();
         const float correction = gainRamp.next();
+        const float room = peakRoom.next();
 
         // громкость на входе обработки и та же - к моменту, когда звук прошёл насыщение и контроль пиков
         level += levelStep;
@@ -380,9 +388,9 @@ void Engine::process (float* const* audio, int channels, int frames, const Setti
             space.process (frame.data(), channels);
         if (limitsPeaks (active.mode))
         {
-            scale (levelInside);
+            scale (levelInside * room);
             peaks.process (frame.data(), channels);
-            scale (1.0f / levelAfter);
+            scale (1.0f / (levelAfter * room));
         }
         autoGain.measure (before.data(), frame.data(), channels, levelAfter);
 
