@@ -1,12 +1,11 @@
-# Сборка и проверка на Windows и macOS: вручную или отправкой в ветку check
-# (git push origin main:check). Не на каждый коммит: в закрытом репозитории минуты ограничены, и
-# macOS расходует их в 10 раз быстрее Linux.
+# Сборка и проверка на Windows и macOS: на каждую отправку в main или вручную.
 name: build
 
 on:
   workflow_dispatch:
   push:
-    branches: [check]
+    branches: [main]
+    paths-ignore: ['docs/**', 'design/**', '**.md']
 
 permissions:
   contents: read

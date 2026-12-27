@@ -48,3 +48,10 @@ target_link_libraries(DrumIT
         juce::juce_recommended_config_flags
         juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags)
+
+# JUCE подписывает плагин до того, как добавит moduleinfo.json, и подпись становится недействительной
+if(APPLE)
+    add_custom_command(TARGET DrumIT_VST3 POST_BUILD
+        COMMAND codesign --force --sign - "$<TARGET_BUNDLE_DIR:DrumIT_VST3>"
+        VERBATIM)
+endif()
