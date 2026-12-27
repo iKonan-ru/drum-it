@@ -42,7 +42,8 @@ jobs:
       - name: сборка
         run: |
           cmake -B build -DCMAKE_BUILD_TYPE=Release
-          cmake --build build --config Release --parallel
+          # без числа make на macOS запускает все файлы сразу, и памяти машины не хватает
+          cmake --build build --config Release --parallel 4
 
       - name: подпись и архитектура
         if: matrix.name == 'macOS'
