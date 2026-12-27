@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
-# только Apple Silicon, macOS 15 и новее
-set(CMAKE_OSX_ARCHITECTURES arm64 CACHE STRING "")
+# macOS 15 и новее; x86_64 - для Cubase, запущенного через Rosetta, и для Mac с Intel
+set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "")
 set(CMAKE_OSX_DEPLOYMENT_TARGET 15.0 CACHE STRING "")
 # библиотека времени выполнения внутри плагина: на Windows ничего доустанавливать не нужно
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")

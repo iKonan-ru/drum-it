@@ -1,7 +1,7 @@
 # Drum/IT
 
 VST3-плагин для сведения барабанов: один экземпляр на канал, восемь режимов - от бочки до общей
-шины. Windows 10+ (x64) и macOS 15+ (Apple Silicon).
+шины. Windows 10+ (x64) и macOS 15+ (Apple Silicon и Intel).
 
 ![Окно Drum/IT](docs/window.jpg)
 

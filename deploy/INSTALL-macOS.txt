@@ -1,4 +1,4 @@
-Drum/IT для macOS 15 и новее (Apple Silicon)
+Drum/IT для macOS 15 и новее (Apple Silicon и Intel)
 
 1. Закройте DAW.
 2. В Finder нажмите Shift+Command+G, введите

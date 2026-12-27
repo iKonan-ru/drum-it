@@ -32,7 +32,7 @@ jobs:
             sha: d13c260110e9a1d375e9130e79d20439dcdc9f7d0cfcad74a29197dd78d84ac3
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 60
     defaults:
       run:
         shell: bash
@@ -49,7 +49,7 @@ jobs:
         run: |
           cd build/DrumIT_artefacts/Release/VST3
           codesign --verify --deep --strict --verbose=2 DrumIT.vst3
-          lipo -archs DrumIT.vst3/Contents/MacOS/DrumIT
+          lipo DrumIT.vst3/Contents/MacOS/DrumIT -verify_arch arm64 x86_64
           otool -l DrumIT.vst3/Contents/MacOS/DrumIT | grep -A3 LC_BUILD_VERSION
 
       - name: pluginval и валидатор Steinberg
@@ -64,6 +64,10 @@ jobs:
             app=./pluginval.exe
           fi
           "$app" validate --strictness-level 10 build/DrumIT_artefacts/Release/VST3/DrumIT.vst3
+          # то же через Rosetta: так плагин видит Cubase, открытый с её помощью
+          if [ "${{ matrix.name }}" = macOS ]; then
+            arch -x86_64 "$app" validate --strictness-level 10 build/DrumIT_artefacts/Release/VST3/DrumIT.vst3
+          fi
 
       # архив делается здесь: выгрузка теряет права на запуск внутри плагина для macOS
       - name: архив
