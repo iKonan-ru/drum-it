@@ -8,42 +8,11 @@ namespace drumit
 
 namespace
 {
-constexpr double rampSeconds = 0.020;
 // поиск начала удара 3 мс и запас 1 мс для Offset сэмпла
 constexpr double detectorSeconds = 0.004;
 
 float toGain (float db) { return db == 0.0f ? 1.0f : std::pow (10.0f, db / 20.0f); }
 } // namespace
-
-void Ramp::prepare (double sampleRate)
-{
-    length = std::max (1, static_cast<int> (sampleRate * rampSeconds));
-    snap (goal);
-}
-
-void Ramp::set (float target)
-{
-    if (target == goal)
-        return;
-
-    goal = target;
-    left = length;
-    step = (goal - current) / static_cast<float> (length);
-}
-
-void Ramp::snap (float target)
-{
-    current = goal = target;
-    left = 0;
-}
-
-float Ramp::next()
-{
-    if (left > 0)
-        current = --left == 0 ? goal : current + step;
-
-    return current;
-}
 
 int Engine::latency (Mode mode, double sampleRate)
 {
@@ -66,6 +35,7 @@ void Engine::prepare (double sampleRate)
     for (auto* ramp : { &delayFade, &input, &output, &wet })
         ramp->prepare (sampleRate);
 
+    tone.prepare (sampleRate);
     reset();
 }
 
@@ -74,15 +44,28 @@ void Engine::reset()
     for (auto& channel : history)
         std::fill (channel.begin(), channel.end(), 0.0f);
 
+    tone.reset();
     writeAt = 0;
+    untilControl = 0;
     fresh = true;
 }
 
 void Engine::process (float* const* audio, int channels, int frames, const Settings& settings)
 {
     const int wantedDelay = latency (settings.mode, rate);
-    // до выбора режима сигнал проходит без изменений, как при обходе
-    const float wantedWet = settings.bypass || settings.mode == Mode::none ? 0.0f : 1.0f;
+
+    if (fresh)
+        active = settings;
+
+    // смена режима: обработка гаснет, перестраивается и возвращается
+    const Mode previous = active.mode;
+    active = settings;
+    active.mode = previous;
+    const auto wantedWet = [&] {
+        // до выбора режима сигнал проходит без изменений, как при обходе
+        const bool dry = settings.bypass || active.mode == Mode::none || active.mode != settings.mode;
+        return dry ? 0.0f : 1.0f;
+    };
 
     if (fresh)
     {
@@ -90,13 +73,12 @@ void Engine::process (float* const* audio, int channels, int frames, const Setti
         delayFade.snap (0.0f);
         input.snap (toGain (settings.inputDb));
         output.snap (toGain (settings.outputDb));
-        wet.snap (wantedWet);
+        wet.snap (wantedWet());
         fresh = false;
     }
 
     input.set (toGain (settings.inputDb));
     output.set (toGain (settings.outputDb));
-    wet.set (wantedWet);
 
     channels = std::min (channels, maxChannels);
 
@@ -110,9 +92,25 @@ void Engine::process (float* const* audio, int channels, int frames, const Setti
             delayFade.set (1.0f);
         }
 
+        if (active.mode != settings.mode && wet.value() == 0.0f)
+        {
+            active.mode = settings.mode;
+            untilControl = 0;
+        }
+        wet.set (wantedWet());
+
+        if (--untilControl < 0)
+        {
+            tone.update (active);
+            untilControl = Tone::controlStep - 1;
+        }
+
         const float fade = delayFade.next();
-        const float gain = input.next() * output.next();
+        const float inputGain = input.next();
+        const float outputGain = output.next();
         const float amount = wet.next();
+
+        std::array<float, maxChannels> dryFrame {}, frame {};
 
         for (int c = 0; c < channels; ++c)
         {
@@ -125,7 +123,16 @@ void Engine::process (float* const* audio, int channels, int frames, const Setti
             if (nextDelay != delay)
                 dry += (at (nextDelay) - dry) * fade;
 
-            audio[c][i] = dry + (dry * gain - dry) * amount;
+            dryFrame[static_cast<size_t> (c)] = dry;
+            frame[static_cast<size_t> (c)] = dry * inputGain;
+        }
+
+        tone.process (frame.data(), channels);
+
+        for (int c = 0; c < channels; ++c)
+        {
+            const float dry = dryFrame[static_cast<size_t> (c)];
+            audio[c][i] = dry + (frame[static_cast<size_t> (c)] * outputGain - dry) * amount;
         }
 
         if (nextDelay != delay && ! delayFade.moving())

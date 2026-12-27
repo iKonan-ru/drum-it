@@ -21,4 +21,16 @@ inline constexpr auto bypass = "bypass";
 
 juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
 
+// значения параметров одного режима для аудиопотока; character и autoBalance есть не у всех
+struct ModeValues
+{
+    std::atomic<float>* amount = nullptr;
+    std::array<std::atomic<float>*, 5> macros {};
+    std::atomic<float>* character = nullptr;
+    std::atomic<float>* autoBalance = nullptr;
+};
+
+// по номеру drumit::Mode; для Mode::none - пусто
+std::array<ModeValues, 9> modeValues (const juce::AudioProcessorValueTreeState&);
+
 } // namespace drumit

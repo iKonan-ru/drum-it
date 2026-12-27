@@ -1,7 +1,5 @@
 #include "Processor.h"
 
-#include "Parameters.h"
-
 namespace drumit
 {
 
@@ -19,7 +17,8 @@ Processor::Processor()
       mode (*state.getRawParameterValue (id::mode)),
       input (*state.getRawParameterValue (id::input)),
       output (*state.getRawParameterValue (id::output)),
-      bypass (*state.getRawParameterValue (id::bypass))
+      bypass (*state.getRawParameterValue (id::bypass)),
+      values (modeValues (state))
 {
     state.addParameterListener (id::mode, this);
 }
@@ -45,7 +44,21 @@ void Processor::prepareToPlay (double sampleRate, int)
 
 Settings Processor::settings() const
 {
-    return { static_cast<Mode> (juce::roundToInt (mode.load())), input.load(), output.load(), bypass.load() >= 0.5f };
+    const int index = juce::roundToInt (mode.load());
+    Settings now { static_cast<Mode> (index), input.load(), output.load(), bypass.load() >= 0.5f };
+
+    const auto& own = values[static_cast<size_t> (index)];
+    if (own.amount != nullptr)
+        now.amount = own.amount->load();
+    for (size_t i = 0; i < own.macros.size(); ++i)
+        if (own.macros[i] != nullptr)
+            now.macros[i] = own.macros[i]->load();
+    if (own.character != nullptr)
+        now.character = juce::roundToInt (own.character->load());
+    if (own.autoBalance != nullptr)
+        now.autoBalance = own.autoBalance->load() >= 0.5f;
+
+    return now;
 }
 
 void Processor::processBlock (juce::AudioBuffer<float>& audio, juce::MidiBuffer&)

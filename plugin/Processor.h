@@ -3,6 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "Engine.h"
+#include "Parameters.h"
 
 namespace drumit
 {
@@ -49,6 +50,7 @@ private:
     std::atomic<float>& input;
     std::atomic<float>& output;
     std::atomic<float>& bypass;
+    std::array<ModeValues, 9> values;
     Engine engine;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Processor)

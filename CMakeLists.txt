@@ -20,8 +20,10 @@ FetchContent_Declare(JUCE
 FetchContent_MakeAvailable(JUCE)
 
 # обработка звука: без JUCE, чтобы её же использовал прогон WAV без DAW
-add_library(drumit_core STATIC core/Engine.cpp)
-target_include_directories(drumit_core PUBLIC core)
+add_library(drumit_core STATIC core/Engine.cpp core/Tone.cpp)
+# SYSTEM: у плагина строже предупреждения JUCE, ядро проверяется своими
+target_include_directories(drumit_core PRIVATE core)
+target_include_directories(drumit_core SYSTEM INTERFACE core)
 set_target_properties(drumit_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_compile_options(drumit_core PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/W4,-Wall;-Wextra;-Wconversion>)
 

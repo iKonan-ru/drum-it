@@ -111,4 +111,26 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     return layout;
 }
 
+std::array<ModeValues, 9> modeValues (const juce::AudioProcessorValueTreeState& state)
+{
+    std::array<ModeValues, 9> result;
+
+    for (size_t i = 0; i < modes().size(); ++i)
+    {
+        const auto& mode = modes()[i];
+        const auto value = [&] (const char* part) {
+            return state.getRawParameterValue (makeId (juce::String (mode.name) + " " + part).getParamID());
+        };
+
+        auto& values = result[i + 1];
+        values.amount = value ("Amount");
+        for (size_t m = 0; m < mode.macros.size(); ++m)
+            values.macros[m] = value (mode.macros[m].name);
+        values.character = value ("Character");
+        values.autoBalance = value ("Auto Balance");
+    }
+
+    return result;
+}
+
 } // namespace drumit
