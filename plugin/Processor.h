@@ -3,6 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "Engine.h"
+#include "Monitor.h"
 #include "Parameters.h"
 
 namespace drumit
@@ -24,7 +25,7 @@ public:
     bool isBusesLayoutSupported (const BusesLayout&) const override;
     void prepareToPlay (double sampleRate, int maximumBlock) override;
     void releaseResources() override {}
-    void reset() override { engine.reset(); }
+    void reset() override { core.reset(); }
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     juce::AudioProcessorParameter* getBypassParameter() const override;
 
@@ -40,10 +41,15 @@ public:
     void getStateInformation (juce::MemoryBlock&) override;
     void setStateInformation (const void*, int) override;
 
+    // для окна
+    juce::AudioProcessorValueTreeState& parameters() { return state; }
+    const Engine& engine() const { return core; }
+    Settings settings() const;
+    Monitor monitor;
+
 private:
     void parameterChanged (const juce::String&, float) override;
     void handleAsyncUpdate() override;
-    Settings settings() const;
 
     juce::AudioProcessorValueTreeState state;
     std::atomic<float>& mode;
@@ -53,7 +59,7 @@ private:
     std::atomic<float>& autoGain;
     std::atomic<float>& quality;
     std::array<ModeValues, 9> values;
-    Engine engine;
+    Engine core;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Processor)
 };

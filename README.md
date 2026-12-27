@@ -3,8 +3,11 @@
 VST3-плагин для сведения барабанов: один экземпляр на канал, восемь режимов - от бочки до общей
 шины. Windows 10+ (x64) и macOS 15+ (Apple Silicon).
 
+![Окно Drum/IT](docs/window.jpg)
+
 - `docs/spec.md` - что умеет плагин и как себя ведёт; `docs/plan.md` - этапы и технологии.
-- `core/` - обработка звука на C++20 без JUCE; `plugin/` - параметры, состояние и связь с DAW.
+- `core/` - обработка звука на C++20 без JUCE; `plugin/` - параметры, состояние и связь с DAW;
+  `plugin/ui/` - окно.
 - `design/dark/index.html` - действующий макет окна; `design/render/dark.py` - сцена корпуса (Blender).
 
 ## Сборка
@@ -21,5 +24,6 @@ cmake --build build --config Release --parallel
 
 ## Лицензия
 
-[AGPL-3.0](LICENSE). Плагин сделан на [JUCE](https://juce.com), она используется по той же лицензии. VST - товарный
+[AGPL-3.0](LICENSE). Плагин сделан на [JUCE](https://juce.com), она используется по той же лицензии. Шрифт окна -
+[Open Sans](https://github.com/googlefonts/opensans), [SIL OFL 1.1](plugin/assets/OpenSans-OFL.txt). VST - товарный
 знак Steinberg Media Technologies GmbH.

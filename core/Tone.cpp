@@ -96,6 +96,33 @@ void Tone::reset()
     fresh = true;
 }
 
+std::array<Tone::Point, 2> Tone::points (const Settings& settings, double depthHz)
+{
+    std::array<Point, 2> result {};
+    for (size_t i = 0; i < result.size(); ++i)
+    {
+        const auto& band = toneOf (settings.mode).bands[i];
+        // при включённом Auto Balance телом томов управляет он, а не статическая полоса
+        const bool replaced = settings.mode == Mode::toms && band.macro == 0 && settings.autoBalance;
+        result[i] = { replaced ? -1 : band.macro, band.shape,
+                      settings.mode == Mode::kick && i == 0 ? depthHz : band.hz, band.q, 0.0f };
+        if (result[i].macro >= 0)
+            result[i].db = law::eq.apply (band.db.at (settings.macros[static_cast<size_t> (band.macro)])
+                                              + band.character[static_cast<size_t> (settings.character)],
+                                          settings.amount, -maxEqDb, maxEqDb);
+    }
+    return result;
+}
+
+float Tone::cutHz (const Settings& settings)
+{
+    // срез выходит на рабочую частоту к Amount 25%, а не подмешивается: иначе искажалась бы фаза
+    const float full = toneOf (settings.mode).cutHz;
+    if (full <= 0.0f || settings.amount <= 0.0f)
+        return 0.0f;
+    return lowestCutHz + (full - lowestCutHz) * std::min (settings.amount / 25.0f, 1.0f);
+}
+
 void Tone::update (const Settings& settings, double depthHz)
 {
     const auto& tone = toneOf (settings.mode);
@@ -112,32 +139,22 @@ void Tone::update (const Settings& settings, double depthHz)
 
     const auto knob = [&] (int index) { return settings.macros[static_cast<size_t> (index)]; };
 
+    const auto wanted = points (settings, depthHz);
     for (size_t i = 0; i < bands.size(); ++i)
     {
-        const auto& band = tone.bands[i];
-        float db = 0.0f;
-
-        // при включённом Auto Balance телом томов управляет он, а не статическая полоса
-        const bool replaced = mode == Mode::toms && band.macro == 0 && settings.autoBalance;
-        if (band.macro >= 0 && ! replaced)
-            db = law::eq.apply (band.db.at (knob (band.macro)) + band.character[static_cast<size_t> (settings.character)],
-                                settings.amount, -maxEqDb, maxEqDb);
-
-        gains[i].set (db, steps, restart);
-        const double wantedHz = mode == Mode::kick && i == 0 ? depthHz : band.hz;
-        const bool moved = std::exchange (hz[i], wantedHz) != wantedHz;
+        const auto& point = wanted[i];
+        gains[i].set (point.db, steps, restart);
+        const bool moved = std::exchange (hz[i], point.hz) != point.hz;
         if (gains[i].next() || moved || restart)
-            bands[i].set (band.shape, rate, wantedHz, band.q, gains[i].now, restart ? 0 : controlStep);
+            bands[i].set (point.shape, rate, point.hz, point.q, gains[i].now, restart ? 0 : controlStep);
     }
 
-    // срез выходит на рабочую частоту к Amount 25%, а не подмешивается: иначе искажалась бы фаза
-    const bool cuts = tone.cutHz > 0.0f && settings.amount > 0.0f;
-    const float reach = std::min (settings.amount / 25.0f, 1.0f);
-    cutHz.set (cuts ? lowestCutHz + (tone.cutHz - lowestCutHz) * reach : lowestCutHz, steps, restart);
+    const float wantedCut = cutHz (settings);
+    cutNow.set (wantedCut > 0.0f ? wantedCut : lowestCutHz, steps, restart);
     const auto move = [&] (Ramp& ramp, float target) { restart ? ramp.snap (target) : ramp.set (target); };
-    move (cutMix, cuts ? 1.0f : 0.0f);
-    if (cutHz.next() || restart)
-        cut.set (Shape::highPass, rate, cutHz.now, 0.7, 0.0, restart ? 0 : controlStep);
+    move (cutMix, wantedCut > 0.0f ? 1.0f : 0.0f);
+    if (cutNow.next() || restart)
+        cut.set (Shape::highPass, rate, cutNow.now, 0.7, 0.0, restart ? 0 : controlStep);
 
     const float widthDb = tone.widthMacro < 0 ? 0.0f
                                               : law::space.apply (tone.width.at (knob (tone.widthMacro)),

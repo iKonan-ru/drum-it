@@ -22,6 +22,17 @@ public:
 
     static constexpr int controlStep = 16;
 
+    // полоса с действующим усилением: по ней считается звук и рисуется кривая в окне
+    struct Point
+    {
+        int macro = -1; // номер ручки, -1 - полосы нет
+        Shape shape = Shape::bell;
+        double hz = 1000.0, q = 0.7;
+        float db = 0.0f;
+    };
+    static std::array<Point, 2> points (const Settings& settings, double depthHz);
+    static float cutHz (const Settings& settings); // срез низа, 0 - нет
+
 private:
     struct Smooth
     {
@@ -39,7 +50,7 @@ private:
     std::array<Filter, 2> bands;
     std::array<Smooth, 2> gains;
     std::array<double, 2> hz {};
-    Smooth cutHz;
+    Smooth cutNow;
     Ramp cutMix, side;
 };
 

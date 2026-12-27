@@ -1,5 +1,7 @@
 #include "Processor.h"
 
+#include "ui/Editor.h"
+
 namespace drumit
 {
 
@@ -42,7 +44,7 @@ bool Processor::isBusesLayoutSupported (const BusesLayout& layout) const
 
 void Processor::prepareToPlay (double sampleRate, int)
 {
-    engine.prepare (sampleRate);
+    core.prepare (sampleRate);
     handleAsyncUpdate();
 }
 
@@ -71,7 +73,10 @@ Settings Processor::settings() const
 void Processor::processBlock (juce::AudioBuffer<float>& audio, juce::MidiBuffer&)
 {
     const juce::ScopedNoDenormals noDenormals;
-    engine.process (audio.getArrayOfWritePointers(), audio.getNumChannels(), audio.getNumSamples(), settings());
+    const auto now = settings();
+    monitor.before (audio, juce::Decibels::decibelsToGain (now.inputDb));
+    core.process (audio.getArrayOfWritePointers(), audio.getNumChannels(), audio.getNumSamples(), now);
+    monitor.after (audio);
 }
 
 juce::AudioProcessorParameter* Processor::getBypassParameter() const
@@ -93,10 +98,9 @@ void Processor::handleAsyncUpdate()
     setLatencySamples (Engine::latency (settings().mode, getSampleRate()));
 }
 
-// временное окно со всеми параметрами; макет переносится на этапе интерфейса
 juce::AudioProcessorEditor* Processor::createEditor()
 {
-    return new juce::GenericAudioProcessorEditor (*this);
+    return new ui::Editor (*this);
 }
 
 void Processor::getStateInformation (juce::MemoryBlock& data)
@@ -104,8 +108,8 @@ void Processor::getStateInformation (juce::MemoryBlock& data)
     auto tree = state.copyState();
     tree.setProperty (formatProperty, formatVersion, nullptr);
     // найденные громкость и тон бочки: проект после открытия звучит так же, а не подстраивается заново
-    tree.setProperty (autoGainProperty, engine.autoGainDb(), nullptr);
-    tree.setProperty (kickToneProperty, engine.kickToneHz(), nullptr);
+    tree.setProperty (autoGainProperty, core.autoGainDb(), nullptr);
+    tree.setProperty (kickToneProperty, core.kickToneHz(), nullptr);
 
     if (const auto xml = tree.createXml())
         copyXmlToBinary (*xml, data);
@@ -120,8 +124,8 @@ void Processor::setStateInformation (const void* data, int size)
 
     const auto tree = juce::ValueTree::fromXml (*xml);
     state.replaceState (tree);
-    engine.restoreAutoGain (static_cast<float> (tree.getProperty (autoGainProperty, 0.0f)));
-    engine.restoreKickTone (static_cast<float> (tree.getProperty (kickToneProperty, 0.0f)));
+    core.restoreAutoGain (static_cast<float> (tree.getProperty (autoGainProperty, 0.0f)));
+    core.restoreKickTone (static_cast<float> (tree.getProperty (kickToneProperty, 0.0f)));
 }
 
 } // namespace drumit

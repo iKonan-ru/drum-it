@@ -369,12 +369,9 @@ void Dynamics::update (const Settings& settings, int lookahead, int controlStep)
     const auto knob = [&] (int index) { return settings.macros[static_cast<size_t> (index)]; };
 
     // атака и хвост
-    const float attackDb = d.attackMacro < 0 ? 0.0f
-                                             : law::transient.apply (d.attack.at (knob (d.attackMacro)) + d.attackCharacter[character],
-                                                                     amount, minAttackDb, maxAttackDb);
-    float tailDb = d.tailMacro < 0 ? 0.0f
-                                   : law::transient.apply (d.tail.at (knob (d.tailMacro)) + d.tailCharacter[character],
-                                                           amount, minTailDb, maxTailDb);
+    const auto [attackShift, tailShift] = shifts (settings);
+    const float attackDb = attackShift.db;
+    float tailDb = tailShift.db;
     topOnly = mode == Mode::hiHat;
     if (topOnly && dense)
         tailDb = std::min (tailDb, 1.0f);
@@ -441,6 +438,27 @@ void Dynamics::update (const Settings& settings, int lookahead, int controlStep)
     }
     parallel.adapt (controlStep);
     restart ? share.snap (part) : share.set (part);
+}
+
+std::array<Dynamics::Shift, 2> Dynamics::shifts (const Settings& settings)
+{
+    const auto& d = dynamicsOf (settings.mode);
+    const auto character = static_cast<size_t> (settings.character);
+    const auto db = [&] (int macro, const Range3& range, float extra, float lowest, float highest) {
+        return macro < 0 ? 0.0f
+                         : law::transient.apply (range.at (settings.macros[static_cast<size_t> (macro)]) + extra,
+                                                 settings.amount, lowest, highest);
+    };
+    return { Shift { d.attackMacro, db (d.attackMacro, d.attack, d.attackCharacter[character], minAttackDb, maxAttackDb),
+                     0.0, d.zones.attackEnd },
+             Shift { d.tailMacro, db (d.tailMacro, d.tail, d.tailCharacter[character], minTailDb, maxTailDb),
+                     d.zones.tailStart, 2.0 * d.zones.tailEnd } };
+}
+
+float Dynamics::reduction() const
+{
+    const bool compressor = mode == Mode::drumBus || dynamicsOf (mode).main[0].limitDb > 0.0f;
+    return compressor ? main.reduction() : std::max (bands[0].reduction(), bands[1].reduction());
 }
 
 float Dynamics::saturation (const Settings& settings)

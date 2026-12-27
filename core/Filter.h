@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cmath>
+#include <complex>
 
 namespace drumit
 {
@@ -73,6 +74,15 @@ public:
     }
 
     void reset() { state = {}; }
+
+    // усиление на частоте, дБ: для графика
+    double responseDb (double hz, double sampleRate) const
+    {
+        const double g = a2 / a1, k = (1.0 / a1 - 1.0) / g - g;
+        const std::complex<double> s (0.0, std::tan (3.14159265358979323846 * hz / sampleRate) / g);
+        const auto all = target[0] + (target[1] * s + target[2]) / (s * s + k * s + 1.0);
+        return 20.0 * std::log10 (std::abs (all) + 1.0e-9);
+    }
 
     float process (size_t channel, float in)
     {

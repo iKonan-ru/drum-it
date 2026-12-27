@@ -22,6 +22,8 @@ struct Settings
     int character = 0;
     bool autoBalance = true; // Toms
     bool adaptiveEq = true;  // Kick
+
+    bool operator== (const Settings&) const = default;
 };
 
 } // namespace drumit

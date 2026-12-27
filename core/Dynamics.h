@@ -116,8 +116,17 @@ public:
     void update (const Settings& settings, int lookahead, int controlStep);
     // key - вход без задержки: по нему ищется начало удара
     void process (const float* key, float* frame, int channels);
-    // подавление основного компрессора, дБ
-    float reduction() const { return main.reduction(); }
+    // подавление компрессора, дБ; в режимах без него - приглушение резких частот
+    float reduction() const;
+
+    // действующие атака и хвост: участок удара и усиление
+    struct Shift
+    {
+        int macro = -1;
+        float db = 0.0f;
+        double fromMs = 0.0, toMs = 0.0;
+    };
+    static std::array<Shift, 2> shifts (const Settings& settings);
     // доля сатурации 0...1
     static float saturation (const Settings& settings);
     KickTone kickTone;

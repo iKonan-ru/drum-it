@@ -35,6 +35,8 @@ public:
     // найденный тон бочки, Гц; 0 - ещё нет
     float kickToneHz() const { return shownTone.load (std::memory_order_relaxed); }
     void restoreKickTone (float hz);
+    // наибольшее подавление за последний блок, дБ
+    float reductionDb() const { return shownReduction.load (std::memory_order_relaxed); }
 
 private:
     void control (bool switching);
@@ -52,7 +54,7 @@ private:
     AutoGain autoGain;
     Ramp gainRamp;
     std::atomic<float> shownGain { 0.0f }, restoredGain { 0.0f };
-    std::atomic<float> shownTone { 0.0f }, restoredTone { 0.0f };
+    std::atomic<float> shownTone { 0.0f }, restoredTone { 0.0f }, shownReduction { 0.0f };
     std::atomic<bool> restoring { false }, restoringTone { false };
     int lead = 0; // опережение детектора: обработка читает звук раньше, чем он выйдет
     int untilControl = 0;

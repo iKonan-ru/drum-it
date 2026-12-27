@@ -177,6 +177,7 @@ void Engine::process (float* const* audio, int channels, int frames, const Setti
     output.set (toGain (settings.outputDb));
 
     channels = std::min (channels, maxChannels);
+    float reduction = 0.0f;
 
     for (int i = 0; i < frames; ++i)
     {
@@ -208,6 +209,7 @@ void Engine::process (float* const* audio, int channels, int frames, const Setti
             control (active.mode != settings.mode);
             fresh = false;
             untilControl = Tone::controlStep - 1;
+            reduction = std::max (reduction, dynamics.reduction());
         }
 
         const float fade = delayFade.next();
@@ -257,6 +259,7 @@ void Engine::process (float* const* audio, int channels, int frames, const Setti
 
         writeAt = (writeAt + 1) & mask;
     }
+    shownReduction.store (settings.bypass ? 0.0f : reduction, std::memory_order_relaxed);
 }
 
 } // namespace drumit

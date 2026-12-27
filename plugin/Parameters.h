@@ -21,6 +21,12 @@ inline constexpr auto bypass = "bypass";
 
 juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
 
+// режимы и их ручки по-английски, как в окне и в списке параметров DAW; mode - номер drumit::Mode от 1
+juce::StringArray modeNames();
+juce::StringArray macroNames (int mode);
+// идентификатор параметра режима: (1, "Amount") -> "kick_amount"
+juce::String modeId (int mode, const juce::String& part);
+
 // значения параметров одного режима для аудиопотока; character, autoBalance и adaptiveEq есть не у всех
 struct ModeValues
 {

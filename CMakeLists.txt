@@ -38,7 +38,16 @@ juce_add_plugin(DrumIT
     FORMATS VST3
     VST3_CATEGORIES Fx Dynamics)
 
-target_sources(DrumIT PRIVATE plugin/Parameters.cpp plugin/Processor.cpp)
+juce_add_binary_data(DrumITAssets HEADER_NAME BinaryData.h NAMESPACE BinaryData SOURCES
+    design/dark/body2.jpg design/dark/body4.jpg design/dark/plain2.jpg design/dark/plain4.jpg
+    plugin/assets/light.bin plugin/assets/OpenSans-Light.ttf plugin/assets/OpenSans-Regular.ttf
+    plugin/assets/OpenSans-SemiBold.ttf)
+set_target_properties(DrumITAssets PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+target_sources(DrumIT PRIVATE plugin/Parameters.cpp plugin/Processor.cpp plugin/ui/Artwork.cpp plugin/ui/Controls.cpp
+    plugin/ui/Editor.cpp plugin/ui/Graphs.cpp plugin/ui/Theme.cpp)
+# русские подсказки в исходниках
+target_compile_options(DrumIT PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
 target_compile_definitions(DrumIT PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
@@ -46,7 +55,9 @@ target_compile_definitions(DrumIT PUBLIC
 target_link_libraries(DrumIT
     PRIVATE
         drumit_core
+        DrumITAssets
         juce::juce_audio_utils
+        juce::juce_dsp
     PUBLIC
         juce::juce_recommended_config_flags
         juce::juce_recommended_lto_flags

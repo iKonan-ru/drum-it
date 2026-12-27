@@ -71,15 +71,35 @@ std::unique_ptr<juce::AudioParameterChoice> toggle (juce::ParameterID id, const 
 }
 } // namespace
 
+juce::StringArray modeNames()
+{
+    juce::StringArray names;
+    for (const auto& mode : modes())
+        names.add (mode.name);
+    return names;
+}
+
+juce::StringArray macroNames (int mode)
+{
+    juce::StringArray names;
+    for (const auto& macro : modes()[static_cast<size_t> (mode - 1)].macros)
+        names.add (macro.name);
+    return names;
+}
+
+juce::String modeId (int mode, const juce::String& part)
+{
+    return makeId (juce::String (modes()[static_cast<size_t> (mode - 1)].name) + " " + part).getParamID();
+}
+
 juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
 {
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
 
-    juce::StringArray modeNames { "None" };
-    for (const auto& mode : modes())
-        modeNames.add (mode.name);
+    juce::StringArray choices { "None" };
+    choices.addArray (modeNames());
 
-    layout.add (choice ({ id::mode, 1 }, "Mode", modeNames, 0, false),
+    layout.add (choice ({ id::mode, 1 }, "Mode", choices, 0, false),
                 level (id::input, "Input"),
                 level (id::output, "Output"),
                 toggle ({ id::link, 1 }, "Link", false),

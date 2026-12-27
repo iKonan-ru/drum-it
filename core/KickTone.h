@@ -19,6 +19,8 @@ public:
     // раз в controlStep
     void update (bool adaptive, int samples, bool restart);
 
+    // куда встаёт полка Depth при найденном тоне; 0 - тон неизвестен или подстройка выключена
+    static double depthFor (float toneHz);
     double depthHz() const { return depth; }
     double mudHz() const { return mud; }
 

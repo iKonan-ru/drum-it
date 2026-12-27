@@ -61,6 +61,11 @@ void KickTone::add (float hz)
         tone = median;
 }
 
+double KickTone::depthFor (float toneHz)
+{
+    return toneHz > 0.0f ? std::clamp (1.3 * static_cast<double> (toneHz), 55.0, 140.0) : fixedDepth;
+}
+
 void KickTone::update (bool adaptive, int samples, bool restart)
 {
     if (adaptive != on)
@@ -68,7 +73,7 @@ void KickTone::update (bool adaptive, int samples, bool restart)
     on = adaptive;
 
     const bool follow = on && tone > 0.0f;
-    const double depthGoal = follow ? std::clamp (1.3 * static_cast<double> (tone), 55.0, 140.0) : fixedDepth;
+    const double depthGoal = depthFor (follow ? tone : 0.0f);
     const double mudGoal = follow ? std::clamp (4.7 * static_cast<double> (tone), 200.0, 350.0) : fixedMud;
 
     if (restart)

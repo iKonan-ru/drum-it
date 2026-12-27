@@ -21,7 +21,7 @@ gui=(--skip-gui-tests)
   { grep -E '!!!|ERROR|FAILED' build/pluginval.log | head -20; exit 1; }
 echo "pluginval: пройден"
 
-# в своих файлах только клавиатурные символы (-I: двоичные не проверяются)
-bad="$( (git ls-files; git ls-files --others --exclude-standard) | sort -u |
+# в своих файлах только клавиатурные символы (-I: двоичные не проверяются, light.bin похож на текст)
+bad="$( (git ls-files; git ls-files --others --exclude-standard) | sort -u | grep -v '\.bin$' |
   xargs -r -d '\n' grep -IlP '[^\x00-\x7F\p{Cyrillic}]' || true)"
 [ -z "$bad" ] || { echo "неклавиатурные символы: $bad"; exit 1; }
