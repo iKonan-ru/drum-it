@@ -4,6 +4,7 @@
 #include <cmath>
 #include <numbers>
 
+#include "Filter.h"
 #include "Trigger.h"
 
 namespace drumit
@@ -106,6 +107,36 @@ Sound renderSound (const Sound& source, double marker, double rate, double semit
         }
     }
     return result;
+}
+
+void findBody (Sound& sound, double lowHz, double highHz)
+{
+    // с запасом по краям: фильтр идёт туда и обратно, поэтому не сдвигает фазу
+    const int margin = static_cast<int> (sound.rate * 0.05), length = static_cast<int> (sound.rate * 0.06);
+    std::vector<float> part (static_cast<size_t> (length + 2 * margin), 0.0f);
+    for (int i = 0; i < length + 2 * margin; ++i)
+        if (const int at = sound.marker - margin + i; at >= 0 && at < sound.length())
+            for (int c = 0; c < sound.channels; ++c)
+                part[static_cast<size_t> (i)] += sound.audio[static_cast<size_t> (c)][static_cast<size_t> (at)];
+
+    for (int pass = 0; pass < 2; ++pass)
+    {
+        Filter low, high;
+        low.set (Shape::highPass, sound.rate, lowHz, 0.7, 0.0, 0);
+        high.set (Shape::lowPass, sound.rate, highHz, 0.7, 0.0, 0);
+        for (auto& x : part)
+            x = high.process (0, low.process (0, x));
+        std::reverse (part.begin(), part.end());
+    }
+
+    float energy = 0.0f;
+    for (int i = margin; i < margin + length; ++i)
+        energy += part[static_cast<size_t> (i)] * part[static_cast<size_t> (i)];
+    sound.body.clear();
+    if (energy <= 1.0e-9f)
+        return;
+    for (int i = margin; i < margin + length; ++i)
+        sound.body.push_back (part[static_cast<size_t> (i)] / std::sqrt (energy));
 }
 
 } // namespace drumit

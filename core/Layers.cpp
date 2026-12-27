@@ -36,7 +36,7 @@ void Layers::reset()
         flag.store (false);
 }
 
-void Layers::setSound (int index, std::shared_ptr<const Sound> sound)
+void Layers::setSound (int index, std::shared_ptr<const Sound> sound, int polarity)
 {
     const std::lock_guard lock (editing);
     auto& slot = list[static_cast<size_t> (index)];
@@ -45,7 +45,8 @@ void Layers::setSound (int index, std::shared_ptr<const Sound> sound)
     if (slot.settled.load (std::memory_order_acquire) == slot.count && slot.entries.size() > 1)
         slot.entries.erase (slot.entries.begin(), slot.entries.end() - 1);
 
-    slot.entries.push_back (std::make_unique<Entry> (Entry { std::move (sound), ++slot.count }));
+    slot.entries.push_back (std::make_unique<Entry> (Entry { std::move (sound), ++slot.count, polarity }));
+    sides[static_cast<size_t> (index)].store (polarity);
     slot.wanted.store (slot.entries.back().get(), std::memory_order_release);
 }
 
@@ -61,6 +62,10 @@ void Layers::update (const LayerSettings& settings, float ownGain, bool snap)
         if (const auto* entry = slot.wanted.load (std::memory_order_acquire); entry != slot.current)
         {
             slot.current = entry;
+            // прежний выбор весит как один уверенный удар
+            slot.side = static_cast<float> (entry->polarity);
+            slot.votes = std::abs (slot.side);
+            sides[i].store (entry->polarity, std::memory_order_relaxed);
             for (auto& voice : voices)
                 if (voice.sound != nullptr && voice.slot == static_cast<int> (i))
                     fadeOut (voice);
@@ -95,7 +100,7 @@ float Layers::loudness (const Voice& voice)
     const auto& audio = voice.sound->audio[0];
     for (int i = voice.at; i < std::min (voice.at + 64, voice.sound->length()); ++i)
         peak = std::max (peak, std::abs (audio[static_cast<size_t> (i)]));
-    return peak * voice.gain;
+    return peak * std::abs (voice.gain);
 }
 
 void Layers::start (int index, int untilMarker, float gain, bool alone)
@@ -132,7 +137,8 @@ void Layers::start (int index, int untilMarker, float gain, bool alone)
     Voice voice;
     voice.sound = slot.current->sound.get();
     voice.slot = index;
-    voice.gain = gain;
+    // полярность меняется только с новым ударом
+    voice.gain = ! alone && polarity (index) < 0 ? -gain : gain;
     voice.alone = alone;
     voice.at = voice.sound->marker - untilMarker;
     if (voice.at < 0)
@@ -159,7 +165,35 @@ void Layers::trigger (int untilMarker, float gain)
     }
 }
 
-bool Layers::process (float* sum, int channels)
+// Сэмпл и живой удар складываются, когда их низ движется в одну сторону. Первый похожий удар выбирает
+// полярность, а сменить её может только почти единогласный перевес многих ударов: иначе звук менялся бы на ходу.
+void Layers::compare (Voice& voice, const float* live, int channels)
+{
+    const auto& body = voice.sound->body;
+    const int at = voice.at - voice.sound->marker, length = static_cast<int> (body.size());
+    if (voice.alone || at < 0 || at >= length)
+        return;
+
+    const float x = channels == 1 ? live[0] : 0.5f * (live[0] + live[1]);
+    voice.match += x * body[static_cast<size_t> (at)];
+    voice.liveEnergy += x * x;
+    if (at + 1 < length || voice.liveEnergy <= 1.0e-9f)
+        return;
+
+    auto& slot = list[static_cast<size_t> (voice.slot)];
+    if (slot.current == nullptr || slot.current->sound.get() != voice.sound)
+        return;
+    const float vote = voice.match / std::sqrt (voice.liveEnergy);
+    slot.side = 0.85f * slot.side + vote;
+    slot.votes = 0.85f * slot.votes + std::abs (vote);
+    const int found = slot.side < 0.0f ? -1 : 1, chosen = polarity (voice.slot);
+    const bool sure = chosen == 0 ? std::abs (slot.side) > 0.5f * slot.votes
+                                  : std::abs (slot.side) > 0.8f * slot.votes && slot.votes > 1.0f;
+    if (sure && found != chosen)
+        sides[static_cast<size_t> (voice.slot)].store (found, std::memory_order_relaxed);
+}
+
+bool Layers::process (float* sum, const float* live, int channels)
 {
     std::array<float, slots> gains {}, plain {};
     for (size_t i = 0; i < list.size(); ++i)
@@ -180,6 +214,7 @@ bool Layers::process (float* sum, int channels)
             continue;
         }
 
+        compare (voice, live, channels);
         const auto slot = static_cast<size_t> (voice.slot);
         float gain = voice.gain * (voice.alone ? plain[slot] : gains[slot]);
         if (voice.fadeInLeft > 0)

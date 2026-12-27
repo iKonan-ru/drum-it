@@ -38,6 +38,9 @@ public:
     // найденный тон бочки, Гц; 0 - ещё нет
     float kickToneHz() const { return shownTone.load (std::memory_order_relaxed); }
     void restoreKickTone (float hz);
+    // звон рабочего, Гц; 0 - не найден
+    std::array<float, SnareRing::most> snareRings() const;
+    void restoreSnareRings (const std::array<float, SnareRing::most>& hz);
     // пик обычного удара на входе, dBFS; 0 - ещё нет
     float hitLevelDb() const { return shownHit.load (std::memory_order_relaxed); }
     void restoreHitLevel (float db);
@@ -70,6 +73,8 @@ private:
     Trigger trigger;
     std::array<Layers, 2> players;
     float levelDb = 0.0f, level = 1.0f, levelGoal = 1.0f, levelStep = 0.0f;
+    std::array<std::atomic<float>, SnareRing::most> shownRings {}, restoredRings {};
+    std::atomic<bool> restoringRings { false };
     Ramp gainRamp;
     std::atomic<float> shownGain { 0.0f }, restoredGain { 0.0f };
     std::atomic<float> shownTone { 0.0f }, restoredTone { 0.0f }, shownReduction { 0.0f };

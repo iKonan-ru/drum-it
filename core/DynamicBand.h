@@ -18,6 +18,8 @@ public:
         float limitDb = 0.0f;
         // железо и комната: сравнение не с полным сигналом, а со своим же средним за 500 мс
         bool againstItself = false;
+        bool tailOnly = false;    // на новом ударе подавление отпускает быстро: гасится только хвост
+        float allowedDb = -10.0f; // громкость полосы относительно полного сигнала, выше - подавление
     };
 
     void prepare (double sampleRate);

@@ -15,6 +15,11 @@ float onePole (double ms, double sampleRate)
     return static_cast<float> (1.0 - std::exp (-1000.0 / (ms * sampleRate)));
 }
 
+// найденный звон рабочего: узко, предел по характерам Tight, Punch, Big
+constexpr std::array<float, 3> ringLimit { 4.0f, 3.5f, 2.5f };
+constexpr double ringQ = 5.0;
+constexpr float ringAllowedDb = -20.0f;
+
 float toGain (float db) { return db == 0.0f ? 1.0f : std::exp (db * 0.11512925f); }
 float powerToDb (float power) { return 10.0f * std::log10 (std::max (power, 1.0e-12f)); }
 float smooth (double x)
@@ -320,6 +325,7 @@ void Dynamics::prepare (double sampleRate)
     onsets.prepare (sampleRate);
     transient.prepare (sampleRate);
     kickTone.prepare (sampleRate);
+    snareRing.prepare (sampleRate);
     tomBalance.prepare (sampleRate);
     main.prepare (sampleRate);
     for (auto& band : bands)
@@ -334,6 +340,7 @@ void Dynamics::reset()
     onsets.reset();
     transient.reset();
     kickTone.reset();
+    snareRing.reset();
     tomBalance.reset();
     main.reset();
     for (auto& band : bands)
@@ -359,7 +366,9 @@ void Dynamics::update (const Settings& settings, int lookahead, int controlStep)
                 band.restart();
         }
         mode = settings.mode;
-        topSplit.set (Shape::highPass, rate, 3000.0, 0.7, 0.0, 0);
+        // у бочки Punch поднимает удар, а щелчком выше 800 Гц занимается Click
+        mode == Mode::kick ? topSplit.set (Shape::highPass, rate, 800.0, 0.5, 0.0, 0)
+                           : topSplit.set (Shape::highPass, rate, 3000.0, 0.7, 0.0, 0);
         parallelTop.set (Shape::lowPass, rate, 7500.0, 0.7, 0.0, 0);
     }
     fresh = false;
@@ -389,6 +398,12 @@ void Dynamics::update (const Settings& settings, int lookahead, int controlStep)
         limits[0] = Range3 { 0, 2, 4 }.at (knob (1));
     else if (mode == Mode::overheads)
         limits = { Range3 { 0, 1.8f, 3.5f }.at (knob (1)), Range3 { 0, 1.2f, 3 }.at (knob (1)) };
+    // пока звон рабочего не найден, работает широкая полоса на обычном для него месте
+    const auto& rings = snareRing.found();
+    const bool ringing = mode == Mode::snare && (rings[0] > 0.0f || rings[1] > 0.0f);
+    if (ringing)
+        for (size_t i = 0; i < limits.size(); ++i)
+            limits[i] = rings[i] > 0.0f ? ringLimit[character] : 0.0f;
     for (auto& limit : limits)
         limit = law::eq.apply (limit, amount, 0.0f, 6.0f);
 
@@ -407,6 +422,14 @@ void Dynamics::update (const Settings& settings, int lookahead, int controlStep)
         bandSetup.limitDb = limits[i];
         if (mode == Mode::kick && i == 0)
             bandSetup.hz = kickTone.mudHz();
+        // частота меняется только в конце хвоста: там перестройка не слышна
+        if (ringing && rings[i] > 0.0f)
+        {
+            bandSetup.hz = static_cast<double> (rings[i]);
+            bandSetup.q = ringQ;
+            bandSetup.allowedDb = ringAllowedDb;
+            bandSetup.tailOnly = true;
+        }
         bands[i].set (bandSetup);
     }
     bandsFrom = d.bandsFrom;
@@ -496,6 +519,8 @@ void Dynamics::process (const float* key, float* frame, int channels, bool level
     transient.next (onset);
     if (mode == Mode::kick)
         kickTone.process (key, channels, onset);
+    else if (mode == Mode::snare)
+        snareRing.process (key, channels, onset);
 
     // у хэта сначала смягчается верх атаки, у остальных полоса слушает нетронутый сигнал
     if (topOnly)
@@ -516,7 +541,12 @@ void Dynamics::process (const float* key, float* frame, int channels, bool level
     }
     else
         for (int c = 0; c < channels; ++c)
-            frame[c] *= topOnly ? transient.tail : transient.attack * transient.tail;
+        {
+            const float body = mode == Mode::kick ? frame[c] - topSplit.process (static_cast<size_t> (c), frame[c]) : frame[c];
+            if (! topOnly)
+                frame[c] += (transient.attack - 1.0f) * body;
+            frame[c] *= transient.tail;
+        }
 
     const float gain = main.process (frame, channels);
     for (int c = 0; c < channels; ++c)

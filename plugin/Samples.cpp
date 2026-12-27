@@ -6,7 +6,7 @@ namespace drumit
 namespace
 {
 const juce::Identifier filesType { "FILES" }, slotType { "SLOT" }, nameKey { "name" }, fileKey { "file" },
-    modeKey { "mode" }, indexKey { "index" }, markerKey { "marker_ms" };
+    modeKey { "mode" }, indexKey { "index" }, markerKey { "marker_ms" }, polarityKey { "polarity" };
 constexpr double roomTail = 1.0; // отзвук комнаты
 
 juce::Identifier fileName (int number) { return "wav" + juce::String (number); }
@@ -40,16 +40,21 @@ void Samples::render()
                               && juce::exactlyEqual (p.donePitch, pitch) && juce::exactlyEqual (p.doneRate, rate);
             if (! same)
             {
-                std::shared_ptr<const Sound> sound;
+                std::shared_ptr<Sound> sound;
                 if (const auto& file = p.now.file)
+                {
                     sound = std::make_shared<Sound> (renderSound (file->sound, p.now.markerMs * file->sound.rate / 1000.0, rate,
                                                                   static_cast<double> (pitch)));
+                    mode == static_cast<int> (Mode::kick) ? findBody (*sound, 40.0, 200.0) : findBody (*sound, 120.0, 400.0);
+                }
+                // тот же файл с другой высотой или маркером: прежний выбор - лучшее начало
+                const int side = std::exchange (p.stored, 0), known = p.doneFile == p.now.file ? polarity (mode, i) : side;
                 p.seconds = sound == nullptr ? 0.0 : sound->length() / rate;
                 p.doneFile = p.now.file;
                 p.doneMarker = p.now.markerMs;
                 p.donePitch = pitch;
                 p.doneRate = rate;
-                engine.layersOf (static_cast<Mode> (mode)).setSound (i, std::move (sound));
+                engine.layersOf (static_cast<Mode> (mode)).setSound (i, std::move (sound), known);
             }
             seconds = juce::jmax (seconds, p.seconds);
         }
@@ -119,7 +124,8 @@ juce::ValueTree Samples::save (int only) const
     for (int mode = 1; mode <= 2; ++mode)
         for (int i = 0; i < LayerSettings::slots; ++i)
         {
-            const auto& now = place (mode, i).now;
+            const auto& p = place (mode, i);
+            const auto& now = p.now;
             if (now.file == nullptr || (only != 0 && only != mode))
                 continue;
             const auto found = std::find_if (stored.begin(), stored.end(), [&] (const auto* bytes) { return *bytes == now.file->bytes; });
@@ -130,7 +136,8 @@ juce::ValueTree Samples::save (int only) const
                 files.setProperty (fileName (number), juce::var (now.file->bytes), nullptr);
             }
             tree.appendChild ({ slotType, { { modeKey, mode }, { indexKey, i }, { nameKey, now.file->name },
-                                            { fileKey, number }, { markerKey, now.markerMs } } }, nullptr);
+                                            { fileKey, number }, { markerKey, now.markerMs },
+                                            { polarityKey, p.stored != 0 ? p.stored : polarity (mode, i) } } }, nullptr);
         }
     tree.appendChild (files, nullptr);
     return tree;
@@ -154,6 +161,9 @@ void Samples::restore (const juce::ValueTree& tree, int only)
             auto& now = loaded[static_cast<size_t> (mode - 1)][static_cast<size_t> (index)].now;
             now.markerMs = juce::jlimit (0.0, file->toMs (file->sound.length() - 1), static_cast<double> (child[markerKey]));
             now.file = std::move (file);
+            // пресет попадает на другую дорожку: там полярность ищется заново
+            if (only == 0)
+                loaded[static_cast<size_t> (mode - 1)][static_cast<size_t> (index)].stored = juce::jlimit (-1, 1, static_cast<int> (child[polarityKey]));
         }
     }
     {
@@ -164,6 +174,7 @@ void Samples::restore (const juce::ValueTree& tree, int only)
                 if (only != 0 && static_cast<size_t> (only - 1) != m)
                     continue;
                 places[m][i].now = loaded[m][i].now;
+                places[m][i].stored = loaded[m][i].stored;
                 places[m][i].before = {};
                 places[m][i].replaced = false;
             }

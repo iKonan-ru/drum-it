@@ -13,6 +13,8 @@ struct Sound
     int channels = 0;
     double rate = 0.0;
     int marker = 0; // отсчёт, который совпадёт с началом удара
+    // низ первых 60 мс от маркера: по нему выбирается полярность; пусто - не выбирается
+    std::vector<float> body;
 
     int length() const { return static_cast<int> (audio[0].size()); }
 };
@@ -21,5 +23,7 @@ struct Sound
 double findMarker (const Sound& source);
 // высота меняется вместе с длиной; marker - в отсчётах source, в результате он попадает ровно на отсчёт
 Sound renderSound (const Sound& source, double marker, double rate, double semitones);
+// заполняет body полосой, где у барабана тело
+void findBody (Sound& sound, double lowHz, double highHz);
 
 } // namespace drumit

@@ -122,8 +122,11 @@ int main (int argc, char** argv)
     Engine engine;
     engine.prepare (reader->sampleRate);
     for (size_t i = 0; i < samples.size(); ++i)
-        engine.layersOf (settings.mode).setSound (static_cast<int> (i), std::make_shared<Sound> (renderSound (
-            samples[i]->sound, samples[i]->marker, reader->sampleRate, 0.0)));
+    {
+        auto sound = std::make_shared<Sound> (renderSound (samples[i]->sound, samples[i]->marker, reader->sampleRate, 0.0));
+        settings.mode == Mode::kick ? findBody (*sound, 40.0, 200.0) : findBody (*sound, 120.0, 400.0);
+        engine.layersOf (settings.mode).setSound (static_cast<int> (i), std::move (sound));
+    }
     float deepest = 0.0f;
     for (int pass = once ? 1 : 0; pass < 2; ++pass)
     {

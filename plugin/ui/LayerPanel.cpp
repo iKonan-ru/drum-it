@@ -116,6 +116,7 @@ void LayerPanel::build()
     widgets.clear();
     waves = {};
     solos = {};
+    polarities = {};
 
     const auto number = [this] (const juce::String& id, const char* title, const char* hint, int x, int y, float size, int width, juce::Colour tint) {
         auto made = std::make_unique<Number> (parameter (id), title, ru (hint), size, tint);
@@ -164,7 +165,9 @@ void LayerPanel::build()
             made.setClickingTogglesState (true);
             toggles.push_back (std::make_unique<juce::ButtonParameterAttachment> (parameter (layerId (mode, i, id)), made));
         };
-        toggle (424, Icon::polarity, "Polarity", "Invert", "Перевернуть волну. Попробуйте, если с сэмплом пропал низ.");
+        toggle (424, Icon::polarity, "Polarity", "Invert", "");
+        polarities[static_cast<size_t> (i)] = static_cast<Button*> (widgets.back().get());
+        sides[static_cast<size_t> (i)] = 2;
         number (layerId (mode, i, "Level"), "Level", "Громкость этого слоя.", 514, y + 36, 14, 80, colour::ink);
         number (layerId (mode, i, "Pitch"), "Pitch", "Высота в полутонах, длина меняется вместе с ней.", 603, y + 36, 14, 70, colour::ink);
         number (layerId (mode, i, "Offset"), "Offset", "Сдвиг слоя относительно удара.", 696, y + 36, 14, 84, colour::ink);
@@ -192,6 +195,10 @@ void LayerPanel::update()
             continue;
         const auto& slot = now.layers.slot[i];
         solos[i]->setToggleState (slot.solo, juce::dontSendNotification);
+        if (const int side = processor.samples.polarity (mode, static_cast<int> (i)); std::exchange (sides[i], side) != side)
+            polarities[i]->setTooltip (ru (side == 0 ? "Polarity\nСторона волны подберётся сама после первого удара, чтобы сэмпл не съедал низ. Кнопка переворачивает выбор."
+                                           : side > 0 ? "Polarity\nПодобрано: волна как в файле. Кнопка переворачивает выбор."
+                                                      : "Polarity\nПодобрано: волна перевёрнута, так сэмпл не съедает низ. Кнопка переворачивает выбор."));
         if (std::exchange (waves[i]->muted, slot.mute) != slot.mute)
             waves[i]->repaint();
     }

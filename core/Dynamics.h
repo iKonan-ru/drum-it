@@ -9,6 +9,7 @@
 #include "KickTone.h"
 #include "Ramp.h"
 #include "Settings.h"
+#include "SnareRing.h"
 #include "TomBalance.h"
 
 namespace drumit
@@ -133,6 +134,7 @@ public:
     // доля сатурации 0...1
     static float saturation (const Settings& settings);
     KickTone kickTone;
+    SnareRing snareRing;
 
 private:
     void trackIntervals();
@@ -148,7 +150,7 @@ private:
     Compressor main, parallel;
     Filter topSplit, parallelTop;
     Ramp share;
-    // хэт: атака действует только на верх, прибавка Wash ограничена на частых ударах
+    // хэт: атака действует только на верх, у бочки - только на низ; прибавка Wash ограничена на частых ударах
     bool topOnly = false;
     int sinceHit = 0, lastInterval = 0;
     bool dense = false;

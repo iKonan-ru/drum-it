@@ -157,8 +157,9 @@ private:
             return std::tanh (x * drive) / drive - x;
         }
 
-        // колено от -3 dBFS, предел -0,5 dBFS
-        constexpr float knee = 0.70794578f, room = 0.94406088f - knee;
+        // Колено от -12 dBFS, предел -7 dBFS при обычном ударе -8 dBFS: задевает пики каждого удара,
+        // но оставляет место для Punch и акцентов
+        constexpr float knee = 0.25118864f, room = 0.44668359f - knee;
         const float size = std::abs (x);
         if (size <= knee)
             return 0.0f;

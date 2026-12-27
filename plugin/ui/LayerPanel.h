@@ -54,7 +54,8 @@ private:
     std::vector<std::unique_ptr<juce::Component>> widgets;
     std::vector<std::unique_ptr<juce::ButtonParameterAttachment>> toggles;
     std::array<WaveView*, LayerSettings::slots> waves {};
-    std::array<Button*, LayerSettings::slots> solos {};
+    std::array<Button*, LayerSettings::slots> solos {}, polarities {};
+    std::array<int, LayerSettings::slots> sides {}; // показанная полярность
 };
 
 } // namespace drumit::ui

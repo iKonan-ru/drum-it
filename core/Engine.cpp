@@ -126,6 +126,24 @@ void Engine::restoreKickTone (float hz)
     restoringTone.store (true);
 }
 
+std::array<float, SnareRing::most> Engine::snareRings() const
+{
+    std::array<float, SnareRing::most> hz {};
+    for (size_t i = 0; i < hz.size(); ++i)
+        hz[i] = shownRings[i].load (std::memory_order_relaxed);
+    return hz;
+}
+
+void Engine::restoreSnareRings (const std::array<float, SnareRing::most>& hz)
+{
+    for (size_t i = 0; i < hz.size(); ++i)
+    {
+        shownRings[i].store (hz[i]);
+        restoredRings[i].store (hz[i]);
+    }
+    restoringRings.store (true);
+}
+
 void Engine::restoreHitLevel (float db)
 {
     shownHit.store (db);
@@ -136,11 +154,6 @@ void Engine::restoreHitLevel (float db)
 // Выравнивание громкости меняется плавно, и только перед внезапно громким ударом снижается сразу
 void Engine::follow()
 {
-    if (restoringHit.exchange (false))
-    {
-        hitLevel.restore (restoredHit.load());
-        levelDb = hitLevel.gainDb();
-    }
     shownHit.store (hitLevel.foundDb(), std::memory_order_relaxed);
 
     // при Amount 0 выравнивать нечего: сигнал остаётся исходным до последнего бита
@@ -170,6 +183,12 @@ void Engine::launch (const Trigger::Hit& hit)
 
 void Engine::control (bool switching)
 {
+    // раньше всего остального: от найденной громкости зависят сэмплы и контроль пиков
+    if (restoringHit.exchange (false))
+    {
+        hitLevel.restore (restoredHit.load());
+        levelDb = hitLevel.gainDb();
+    }
     const Settings& settings = active;
     if (hasLayers (settings.mode))
     {
@@ -180,11 +199,16 @@ void Engine::control (bool switching)
     }
     if (restoringTone.exchange (false))
         dynamics.kickTone.restore (restoredTone.load());
+    if (restoringRings.exchange (false))
+        dynamics.snareRing.restore ({ restoredRings[0].load(), restoredRings[1].load() });
     dynamics.update (settings, lead, Tone::controlStep);
     tone.update (settings, dynamics.kickTone.depthHz());
     shownTone.store (dynamics.kickTone.found(), std::memory_order_relaxed);
+    for (size_t i = 0; i < shownRings.size(); ++i)
+        shownRings[i].store (dynamics.snareRing.found()[i], std::memory_order_relaxed);
     saturation.set (saturates (settings.mode) ? Dynamics::saturation (settings) : 0.0f, settings.highQuality);
-    peaks.set (limitsPeaks (settings.mode) ? std::min (settings.amount / 50.0f, 1.0f) : 0.0f, settings.highQuality);
+    // пока громкость дорожки не найдена, предел стоял бы не на своём месте
+    peaks.set (limitsPeaks (settings.mode) && hitLevel.foundDb() != 0.0f ? std::min (settings.amount / 50.0f, 1.0f) : 0.0f, settings.highQuality);
 
     if (settings.mode == Mode::snare)
     {
@@ -341,7 +365,7 @@ void Engine::process (float* const* audio, int channels, int frames, const Setti
             if (Trigger::Hit hit; trigger.process (peak, dynamics.hit(), hit))
                 launch (hit);
             std::array<float, maxChannels> layer {};
-            layersOf (active.mode).process (layer.data(), channels);
+            layersOf (active.mode).process (layer.data(), frame.data(), channels);
             for (size_t c = 0; c < static_cast<size_t> (channels); ++c)
             {
                 // Input двигает живой звук и сэмплы вместе

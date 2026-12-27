@@ -10,7 +10,6 @@ namespace
 {
 constexpr float activePower = 1.0e-5f; // -50 dBFS
 constexpr float slope = 0.5f;
-constexpr float allowedDb = -10.0f;     // полоса относительно полного сигнала
 constexpr float allowedAboveUsual = 3.0f; // полоса относительно своего среднего
 
 float onePole (double ms, double sampleRate)
@@ -39,7 +38,7 @@ void DynamicBand::reset()
 
 void DynamicBand::set (const Setup& next)
 {
-    if (! started || next.hz != setup.hz)
+    if (! started || next.hz != setup.hz || next.q != setup.q)
         band.set (Shape::bandPass, rate, next.hz, next.q, 0.0, 0);
     if (! started)
     {
@@ -78,7 +77,7 @@ void DynamicBand::process (float* frame, int channels, bool allowed)
     float wanted = 0.0f;
     if (active)
     {
-        float limit = allowedDb;
+        float limit = setup.allowedDb;
         if (setup.againstItself)
         {
             if (! usualKnown)
@@ -91,7 +90,7 @@ void DynamicBand::process (float* frame, int channels, bool allowed)
             wanted = std::clamp ((ratioDb - limit) * slope, 0.0f, setup.limitDb);
     }
 
-    cutDb += (wanted - cutDb) * (wanted > cutDb ? rise : fall);
+    cutDb += (wanted - cutDb) * (wanted > cutDb || (setup.tailOnly && ! allowed) ? rise : fall);
     if (wanted <= 0.0f && cutDb < 1.0e-4f)
     {
         cutDb = 0.0f;

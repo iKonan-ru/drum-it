@@ -12,6 +12,7 @@ constexpr int formatVersion = 2; // 1 - XML без сэмплов
 constexpr auto autoGainProperty = "auto_gain_db";
 constexpr auto kickToneProperty = "kick_tone_hz";
 constexpr auto hitLevelProperty = "hit_level_db";
+constexpr std::array<const char*, SnareRing::most> ringProperties { "snare_ring_1_hz", "snare_ring_2_hz" };
 } // namespace
 
 Processor::Processor()
@@ -153,6 +154,9 @@ void Processor::getStateInformation (juce::MemoryBlock& data)
     tree.setProperty (autoGainProperty, core.autoGainDb(), nullptr);
     tree.setProperty (kickToneProperty, core.kickToneHz(), nullptr);
     tree.setProperty (hitLevelProperty, core.hitLevelDb(), nullptr);
+    const auto rings = core.snareRings();
+    for (size_t i = 0; i < rings.size(); ++i)
+        tree.setProperty (ringProperties[i], rings[i], nullptr);
     presets.store (tree);
     tree.appendChild (samples.save(), nullptr);
 
@@ -182,6 +186,10 @@ void Processor::setStateInformation (const void* data, int size)
     core.restoreAutoGain (static_cast<float> (tree.getProperty (autoGainProperty, 0.0f)));
     core.restoreKickTone (static_cast<float> (tree.getProperty (kickToneProperty, 0.0f)));
     core.restoreHitLevel (static_cast<float> (tree.getProperty (hitLevelProperty, 0.0f)));
+    std::array<float, SnareRing::most> rings {};
+    for (size_t i = 0; i < rings.size(); ++i)
+        rings[i] = static_cast<float> (tree.getProperty (ringProperties[i], 0.0f));
+    core.restoreSnareRings (rings);
 }
 
 } // namespace drumit

@@ -31,6 +31,8 @@ public:
     bool canUndo (int mode, int index) const;
     void undo (int mode, int index);
     void audition (int mode, int index);
+    // какой полярностью сэмпл складывается с живым ударом: 1, -1 или 0, если ударов ещё не было
+    int polarity (int mode, int index) const { return engine.layersOf (static_cast<Mode> (mode)).polarity (index); }
     // растёт при каждой замене: окну пора перерисовать слоты
     int version() const { return edits.load(); }
     // хвост для DAW, секунды
@@ -49,6 +51,7 @@ private:
         std::shared_ptr<const SampleFile> doneFile;
         double doneMarker = 0.0, doneRate = 0.0, seconds = 0.0;
         float donePitch = 0.0f;
+        int stored = 0; // полярность из проекта, ждёт пересчёта
     };
     Place& place (int mode, int index) { return places[static_cast<size_t> (mode - 1)][static_cast<size_t> (index)]; }
     const Place& place (int mode, int index) const { return places[static_cast<size_t> (mode - 1)][static_cast<size_t> (index)]; }
