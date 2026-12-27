@@ -1,0 +1,20 @@
+# Drum/IT
+
+VST3-плагин для сведения барабанов: один экземпляр на канал, восемь режимов - от бочки до общей
+шины. Windows 10+ (x64) и macOS 15+ (Apple Silicon).
+
+- `docs/spec.md` - что умеет плагин и как себя ведёт; `docs/plan.md` - этапы и технологии.
+- `core/` - обработка звука на C++20 без JUCE; `plugin/` - параметры, состояние и связь с DAW.
+- `design/dark/index.html` - действующий макет окна; `design/render/dark.py` - сцена корпуса (Blender).
+
+## Сборка
+
+Нужны CMake 3.24+ и Visual Studio 2022, Xcode 16 или GCC 13+. JUCE скачивается сама.
+
+```
+cmake -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release --parallel
+```
+
+Плагин - `build/DrumIT_artefacts/Release/VST3/DrumIT.vst3`. Проверки перед коммитом - `tools/check.sh`,
+сборка и проверка на Windows и macOS - workflow `build`, запускается вручную.

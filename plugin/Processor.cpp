@@ -1,0 +1,104 @@
+#include "Processor.h"
+
+#include "Parameters.h"
+
+namespace drumit
+{
+
+namespace
+{
+constexpr auto formatProperty = "format";
+constexpr int formatVersion = 1;
+} // namespace
+
+Processor::Processor()
+    : AudioProcessor (BusesProperties()
+                          .withInput ("Input", juce::AudioChannelSet::stereo())
+                          .withOutput ("Output", juce::AudioChannelSet::stereo())),
+      state (*this, nullptr, "DrumIT", createLayout()),
+      mode (*state.getRawParameterValue (id::mode)),
+      input (*state.getRawParameterValue (id::input)),
+      output (*state.getRawParameterValue (id::output)),
+      bypass (*state.getRawParameterValue (id::bypass))
+{
+    state.addParameterListener (id::mode, this);
+}
+
+Processor::~Processor()
+{
+    state.removeParameterListener (id::mode, this);
+    cancelPendingUpdate();
+}
+
+bool Processor::isBusesLayoutSupported (const BusesLayout& layout) const
+{
+    const auto in = layout.getMainInputChannelSet();
+    return in == layout.getMainOutputChannelSet()
+           && (in == juce::AudioChannelSet::mono() || in == juce::AudioChannelSet::stereo());
+}
+
+void Processor::prepareToPlay (double sampleRate, int)
+{
+    engine.prepare (sampleRate);
+    handleAsyncUpdate();
+}
+
+Settings Processor::settings() const
+{
+    return { static_cast<Mode> (juce::roundToInt (mode.load())), input.load(), output.load(), bypass.load() >= 0.5f };
+}
+
+void Processor::processBlock (juce::AudioBuffer<float>& audio, juce::MidiBuffer&)
+{
+    const juce::ScopedNoDenormals noDenormals;
+    engine.process (audio.getArrayOfWritePointers(), audio.getNumChannels(), audio.getNumSamples(), settings());
+}
+
+juce::AudioProcessorParameter* Processor::getBypassParameter() const
+{
+    return state.getParameter (id::bypass);
+}
+
+// у каждого режима своя задержка; сообщать о ней DAW можно только из потока интерфейса
+void Processor::parameterChanged (const juce::String&, float)
+{
+    if (juce::MessageManager::existsAndIsCurrentThread())
+        handleAsyncUpdate();
+    else
+        triggerAsyncUpdate();
+}
+
+void Processor::handleAsyncUpdate()
+{
+    setLatencySamples (Engine::latency (settings().mode, getSampleRate()));
+}
+
+// временное окно со всеми параметрами; макет переносится на этапе интерфейса
+juce::AudioProcessorEditor* Processor::createEditor()
+{
+    return new juce::GenericAudioProcessorEditor (*this);
+}
+
+void Processor::getStateInformation (juce::MemoryBlock& data)
+{
+    auto tree = state.copyState();
+    tree.setProperty (formatProperty, formatVersion, nullptr);
+
+    if (const auto xml = tree.createXml())
+        copyXmlToBinary (*xml, data);
+}
+
+void Processor::setStateInformation (const void* data, int size)
+{
+    const auto xml = getXmlFromBinary (data, size);
+
+    if (xml != nullptr && xml->hasTagName (state.state.getType()))
+        state.replaceState (juce::ValueTree::fromXml (*xml));
+}
+
+} // namespace drumit
+
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
+{
+    return new drumit::Processor();
+}

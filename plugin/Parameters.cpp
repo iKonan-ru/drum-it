@@ -1,0 +1,114 @@
+#include "Parameters.h"
+
+namespace drumit
+{
+
+namespace
+{
+struct Macro
+{
+    const char* name;
+    float start = 50.0f;
+};
+
+struct ModeInfo
+{
+    const char* name;
+    std::vector<Macro> macros;
+};
+
+// в порядке drumit::Mode, начиная с Kick
+const std::vector<ModeInfo>& modes()
+{
+    static const std::vector<ModeInfo> list {
+        { "Kick", { { "Depth" }, { "Punch" }, { "Click" }, { "Tight" } } },
+        { "Snare", { { "Body" }, { "Attack" }, { "Crack" }, { "Space" }, { "Sustain" } } },
+        { "Hi-Hat", { { "Body" }, { "Softness" }, { "Wash" }, { "Air" } } },
+        { "Toms", { { "Depth" }, { "Attack" }, { "Sustain" }, { "Tight" } } },
+        { "Overheads", { { "Body" }, { "Smooth" }, { "Air" }, { "Width" } } },
+        { "Room", { { "Crush" }, { "Size" }, { "Tone" }, { "Width" } } },
+        { "Percussion", { { "Body" }, { "Attack" }, { "Tone" }, { "Space", 0.0f } } },
+        { "Drum Bus", { { "Glue" }, { "Punch" }, { "Density" }, { "Color" } } },
+    };
+    return list;
+}
+
+// "Hi-Hat Softness" -> "hi_hat_softness"
+juce::ParameterID makeId (const juce::String& name)
+{
+    return { name.toLowerCase().replaceCharacters (" -", "__"), 1 };
+}
+
+std::unique_ptr<juce::AudioParameterFloat> percent (const juce::String& name, float start)
+{
+    const auto text = [] (float value, int) {
+        return juce::String (value, std::abs (value - std::round (value)) < 0.05f ? 0 : 1);
+    };
+    return std::make_unique<juce::AudioParameterFloat> (
+        makeId (name), name, juce::NormalisableRange<float> (0.0f, 100.0f, 0.1f), start,
+        juce::AudioParameterFloatAttributes().withLabel ("%").withStringFromValueFunction (text));
+}
+
+std::unique_ptr<juce::AudioParameterFloat> level (const char* id, const juce::String& name)
+{
+    return std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { id, 1 }, name, juce::NormalisableRange<float> (-18.0f, 18.0f, 0.1f), 0.0f,
+        juce::AudioParameterFloatAttributes().withLabel ("dB").withStringFromValueFunction (
+            [] (float value, int) { return juce::String (value, 1); }));
+}
+
+std::unique_ptr<juce::AudioParameterChoice> choice (juce::ParameterID id, const juce::String& name,
+                                                    const juce::StringArray& items, int start, bool automatable = true)
+{
+    return std::make_unique<juce::AudioParameterChoice> (
+        id, name, items, start, juce::AudioParameterChoiceAttributes().withAutomatable (automatable));
+}
+
+// список, а не AudioParameterBool: тот отдаёт хосту присланное 0,86 вместо 1, и проект после загрузки отличается
+std::unique_ptr<juce::AudioParameterChoice> toggle (juce::ParameterID id, const juce::String& name, bool on)
+{
+    return choice (id, name, { "Off", "On" }, on ? 1 : 0);
+}
+} // namespace
+
+juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
+{
+    juce::AudioProcessorValueTreeState::ParameterLayout layout;
+
+    juce::StringArray modeNames { "None" };
+    for (const auto& mode : modes())
+        modeNames.add (mode.name);
+
+    layout.add (choice ({ id::mode, 1 }, "Mode", modeNames, 0, false),
+                level (id::input, "Input"),
+                level (id::output, "Output"),
+                toggle ({ id::link, 1 }, "Link", false),
+                toggle ({ id::autoGain, 1 }, "Auto Gain", true),
+                choice ({ id::quality, 1 }, "Quality", { "Standard", "High Quality" }, 0, false),
+                std::make_unique<juce::AudioParameterBool> (juce::ParameterID { id::bypass, 1 }, "Bypass", false));
+
+    for (const auto& mode : modes())
+    {
+        const juce::String name (mode.name);
+        const auto full = [&] (const char* part) { return name + " " + part; };
+        auto group = std::make_unique<juce::AudioProcessorParameterGroup> (makeId (name).getParamID(), name, " ");
+
+        group->addChild (percent (full ("Amount"), 50.0f));
+        for (const auto& macro : mode.macros)
+            group->addChild (percent (full (macro.name), macro.start));
+
+        if (name == "Kick")
+            group->addChild (choice (makeId (full ("Character")), full ("Character"), { "Modern", "Fat", "Heavy" }, 0),
+                             toggle (makeId (full ("Adaptive EQ")), full ("Adaptive EQ"), true));
+        else if (name == "Snare")
+            group->addChild (choice (makeId (full ("Character")), full ("Character"), { "Tight", "Punch", "Big" }, 1));
+        else if (name == "Toms")
+            group->addChild (toggle (makeId (full ("Auto Balance")), full ("Auto Balance"), true));
+
+        layout.add (std::move (group));
+    }
+
+    return layout;
+}
+
+} // namespace drumit
