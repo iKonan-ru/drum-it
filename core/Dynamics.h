@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "Amount.h"
+#include "DynamicBand.h"
 #include "Filter.h"
 #include "Ramp.h"
 #include "Settings.h"
@@ -59,6 +60,8 @@ public:
     // усиление атаки и хвоста для текущего отсчёта
     void next (bool onset);
     float attack = 1.0f, tail = 1.0f;
+    // мс от начала удара в выходящем звуке; до первого удара - много
+    double sinceHit() const { return idle ? 1.0e6 : now; }
 
 private:
     double rate = 0.0;
@@ -124,6 +127,8 @@ private:
     bool fresh = true;
     OnsetDetector onsets;
     Transient transient;
+    std::array<DynamicBand, 2> bands; // приглушение гула, звона и резких частот
+    double bandsFrom = 0.0;           // мс от начала удара
     Compressor main, parallel;
     Filter topSplit, parallelTop;
     Ramp share;

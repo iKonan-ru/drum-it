@@ -34,6 +34,9 @@ struct ModeDynamics
     std::array<float, 3> attackCharacter {}, tailCharacter {};
     std::array<Compressor::Setup, 3> main {}; // по характерам; предел 0 - компрессора нет
     std::array<float, 3> saturation {};       // доля по характерам
+    std::array<DynamicBand::Setup, 2> bands {};
+    std::array<std::array<float, 3>, 2> bandLimit {}; // предел по характерам, дБ
+    double bandsFrom = 0.0;                           // мс от начала удара
 };
 
 const ModeDynamics& dynamicsOf (Mode mode)
@@ -57,6 +60,20 @@ const ModeDynamics& dynamicsOf (Mode mode)
         t[6] = { -1, 1, {}, { -3, 0, 2.5f }, { 0, 85, 130, 380 }, {}, {}, {} };
         t[7] = { 1, -1, { -3, 0, 2.5f }, {}, { 14, 0, 0, 0 }, {}, {}, all ({ -18, 1.5f, 15, 70, 0, 1.5f }), { 0.04f, 0.04f, 0.04f } };
         t[8].main = all ({ -18, 1.6f, 28, 105, 85, 0 });
+
+        const auto band = [&] (size_t mode, size_t i, DynamicBand::Setup b, std::array<float, 3> limit) {
+            t[mode].bands[i] = b;
+            t[mode].bandLimit[i] = limit;
+        };
+        band (1, 0, { 260, 1.3 }, { 2.5f, 1.2f, 3 });
+        band (2, 0, { 720, 2.2 }, { 2.5f, 2, 1.5f });
+        t[2].bandsFrom = 18.0; // звон, а не сам удар
+        band (3, 0, { 7200, 1.1, 0.7, 48, 0, true }, {});
+        band (4, 0, { 360, 1.1 }, { 2, 2, 2 });
+        band (5, 0, { 4300, 1.8, 2, 75, 0, true }, {});
+        band (5, 1, { 8500, 1.1, 1, 100, 0, true }, {});
+        band (6, 0, { 6800, 1.2, 5, 90, 0, true }, { 2, 2, 2 });
+        band (7, 0, { 3100, 1.2, 1.5, 65 }, { 1.5f, 1.5f, 1.5f });
         return t;
     }();
     return table[static_cast<size_t> (mode)];
@@ -302,6 +319,8 @@ void Dynamics::prepare (double sampleRate)
     onsets.prepare (sampleRate);
     transient.prepare (sampleRate);
     main.prepare (sampleRate);
+    for (auto& band : bands)
+        band.prepare (sampleRate);
     parallel.prepare (sampleRate);
     share.prepare (sampleRate);
     reset();
@@ -312,6 +331,8 @@ void Dynamics::reset()
     onsets.reset();
     transient.reset();
     main.reset();
+    for (auto& band : bands)
+        band.reset();
     parallel.reset();
     topSplit.reset();
     parallelTop.reset();
@@ -349,6 +370,32 @@ void Dynamics::update (const Settings& settings, int lookahead, int controlStep)
     if (topOnly && dense)
         tailDb = std::min (tailDb, 1.0f);
     transient.set (d.zones, attackDb, tailDb, lookahead, restart);
+
+    // динамический EQ; у хэта и оверхедов предел задают Softness и Smooth
+    std::array<float, 2> limits { d.bandLimit[0][character], d.bandLimit[1][character] };
+    if (mode == Mode::hiHat)
+        limits[0] = Range3 { 0, 2, 4 }.at (knob (1));
+    else if (mode == Mode::overheads)
+        limits = { Range3 { 0, 1.8f, 3.5f }.at (knob (1)), Range3 { 0, 1.2f, 3 }.at (knob (1)) };
+    for (auto& limit : limits)
+        limit = law::eq.apply (limit, amount, 0.0f, 6.0f);
+
+    // вместе не глубже: Softness с атакой верха - 5 дБ, две полосы оверхедов - 4 дБ
+    if (mode == Mode::hiHat)
+        limits[0] = std::min (limits[0], std::max (0.0f, 5.0f + attackDb));
+    else if (mode == Mode::overheads && limits[0] + limits[1] > 4.0f)
+    {
+        const float scale = 4.0f / (limits[0] + limits[1]);
+        limits[0] *= scale;
+        limits[1] *= scale;
+    }
+    for (size_t i = 0; i < bands.size(); ++i)
+    {
+        auto bandSetup = d.bands[i];
+        bandSetup.limitDb = limits[i];
+        bands[i].set (bandSetup);
+    }
+    bandsFrom = d.bandsFrom;
 
     // основной компрессор: от Amount зависит предел подавления
     auto setup = d.main[character];
@@ -413,15 +460,17 @@ void Dynamics::process (const float* key, float* frame, int channels)
     trackIntervals (onset);
     transient.next (onset);
 
+    // у хэта сначала смягчается верх атаки, у остальных полоса слушает нетронутый сигнал
+    if (topOnly)
+        for (int c = 0; c < channels; ++c)
+            frame[c] += (transient.attack - 1.0f) * topSplit.process (static_cast<size_t> (c), frame[c]);
+
+    const bool allowed = transient.sinceHit() >= bandsFrom;
+    for (auto& band : bands)
+        band.process (frame, channels, allowed);
+
     for (int c = 0; c < channels; ++c)
-    {
-        float& x = frame[c];
-        if (topOnly)
-            x += (transient.attack - 1.0f) * topSplit.process (static_cast<size_t> (c), x);
-        else
-            x *= transient.attack;
-        x *= transient.tail;
-    }
+        frame[c] *= topOnly ? transient.tail : transient.attack * transient.tail;
 
     const float gain = main.process (frame, channels);
     for (int c = 0; c < channels; ++c)

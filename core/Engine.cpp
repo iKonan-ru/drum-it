@@ -72,6 +72,7 @@ void Engine::prepare (double sampleRate)
     dynamics.prepare (sampleRate);
     saturation.prepare (sampleRate);
     peaks.prepare (sampleRate);
+    space.prepare (sampleRate);
     autoGain.prepare (sampleRate);
     reset();
 }
@@ -85,6 +86,7 @@ void Engine::reset()
     dynamics.reset();
     saturation.reset();
     peaks.reset();
+    space.reset();
     writeAt = 0;
     untilControl = 0;
     filling = 0;
@@ -105,6 +107,19 @@ void Engine::control (bool switching)
     dynamics.update (settings, lead, Tone::controlStep);
     saturation.set (saturates (settings.mode) ? Dynamics::saturation (settings) : 0.0f, settings.highQuality);
     peaks.set (limitsPeaks (settings.mode) ? std::min (settings.amount / 50.0f, 1.0f) : 0.0f, settings.highQuality);
+
+    if (settings.mode == Mode::snare)
+    {
+        // комната по характерам: Tight, Punch, Big
+        constexpr std::array<float, 3> size { 0.6f, 1.0f, 1.4f };
+        const float part = Range3 { 0, 0.05f, 0.12f }.at (settings.macros[3]) * size[static_cast<size_t> (settings.character)];
+        space.set (law::space.apply (part, settings.amount, 0.0f, 1.0f), Range3 { 0.32f, 0.48f, 0.8f }.at (settings.macros[3]), 14.0f, fresh);
+    }
+    else if (settings.mode == Mode::percussion)
+    {
+        const float part = Range3 { 0, 0.03f, 0.09f }.at (settings.macros[3]);
+        space.set (law::space.apply (part, settings.amount, 0.0f, 1.0f), Range3 { 0.25f, 0.35f, 0.55f }.at (settings.macros[3]), 9.0f, fresh);
+    }
 
     // проект мог сменить и режим: значение относится к новому
     if (! switching && restoring.exchange (false))
@@ -168,6 +183,7 @@ void Engine::process (float* const* audio, int channels, int frames, const Setti
             lead = lookahead (active.mode, rate);
             saturation.reset();
             peaks.reset();
+            space.reset();
             autoGain.restart();
             untilControl = 0;
             filling = static_cast<int> (rate * 0.005);
@@ -213,6 +229,8 @@ void Engine::process (float* const* audio, int channels, int frames, const Setti
         if (saturates (active.mode))
             saturation.process (frame.data(), channels);
         tone.process (frame.data(), channels);
+        if (active.mode == Mode::snare || active.mode == Mode::percussion)
+            space.process (frame.data(), channels);
         if (limitsPeaks (active.mode))
             peaks.process (frame.data(), channels);
         autoGain.measure (before.data(), frame.data(), channels);

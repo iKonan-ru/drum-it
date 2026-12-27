@@ -6,7 +6,7 @@
 namespace drumit
 {
 
-enum class Shape { bell, lowShelf, highShelf, highPass, lowPass };
+enum class Shape { bell, lowShelf, highShelf, highPass, lowPass, bandPass };
 
 // Фильтр TPT/SVF (A. Simper, Cytomic): устойчив, когда частота и усиление меняются на ходу.
 // При 0 дБ колокол и полки отдают вход без изменений. Усиление переходит к новому за glide отсчётов.
@@ -40,6 +40,9 @@ public:
                 break;
             case Shape::lowPass:
                 m0 = 0.0, m1 = 0.0, m2 = 1.0;
+                break;
+            case Shape::bandPass: // в центре полосы - 0 дБ
+                m0 = 0.0, m1 = k, m2 = 0.0;
                 break;
         }
 

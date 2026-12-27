@@ -9,6 +9,7 @@
 #include "Ramp.h"
 #include "Settings.h"
 #include "Shaper.h"
+#include "Space.h"
 #include "Tone.h"
 
 namespace drumit
@@ -44,6 +45,7 @@ private:
     Tone tone;
     Dynamics dynamics;
     Shaper saturation { Shaper::Curve::saturation }, peaks { Shaper::Curve::peaks };
+    Space space;
     AutoGain autoGain;
     Ramp gainRamp;
     std::atomic<float> shownGain { 0.0f }, restoredGain { 0.0f };
