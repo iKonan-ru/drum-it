@@ -29,7 +29,28 @@ private:
     juce::Path wave;
 };
 
-// Панель Sample Layers под окном: три слота и общие настройки запуска
+// Последние удары и линия Threshold: видно, какие запустят сэмплы, а какие нет. Линию тянут прямо по ударам.
+class HitView final : public Control
+{
+public:
+    HitView (juce::RangedAudioParameter&, juce::String title, juce::String hint, HitTrace&);
+    void update();
+    void paint (juce::Graphics&) override;
+    double valueToProportionOfLength (double db) override;
+    double proportionOfLengthToValue (double part) override;
+
+private:
+    static constexpr size_t shown = 440; // 4,4 с
+    float heightOf (float db) const;
+
+    HitTrace& trace;
+    std::array<HitTrace::Moment, shown> moments {}; // по кругу, next - самый старый
+    size_t next = 0;
+    int quiet = 0;
+    bool heard = false;
+};
+
+// Панель Layer под окном: удары с порогом, общие настройки запуска и три слота
 class LayerPanel final : public juce::Component
 {
 public:
@@ -50,6 +71,7 @@ private:
 
     Processor& processor;
     int mode, version = -1, target = -1;
+    HitView hits;
     std::function<void (int)> choose;
     std::vector<std::unique_ptr<juce::Component>> widgets;
     std::vector<std::unique_ptr<juce::ButtonParameterAttachment>> toggles;

@@ -345,7 +345,7 @@ void Meter::update (float db, float seconds)
 {
     // пик виден сразу, спад 24 дБ в секунду
     shown = kind == Kind::level ? juce::jmax (db, shown - 24.0f * seconds) : db + (shown - db) * std::exp (-seconds / 0.06f);
-    const float parts = kind == Kind::level ? (shown + 54.0f) / 1.5f : shown * 3.0f;
+    const float parts = kind == Kind::level ? (shown + 54.0f) / 1.5f : shown * 2.0f;
     const int count = juce::jlimit (0, segments, juce::roundToInt (parts));
 
     const bool lamp = clip > 0.0f;

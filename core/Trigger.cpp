@@ -45,11 +45,9 @@ bool Trigger::process (float peak, bool onset, Hit& hit)
     // время идёт назад от текущего отсчёта: детектор замечает удар чуть позже начала
     const auto at = [this] (int i) { return recent[static_cast<size_t> ((writeAt + i) & mask)]; };
     const auto attack = findAttack (at, 1 - length, 1, 1 - length - static_cast<int> (rate * 0.001));
-    if (attack.peak < threshold || since + attack.start < retrigger)
-        return false;
-
-    hit = { -attack.start, attack.peak };
-    since = hit.ago;
+    hit = { -attack.start, attack.peak, attack.peak >= threshold, since + attack.start < retrigger };
+    if (hit.fires())
+        since = hit.ago;
     return true;
 }
 

@@ -8,8 +8,8 @@ namespace drumit
 namespace
 {
 constexpr double activePower = 1.0e-5; // RMS 10 мс выше -50 dBFS
-constexpr float limitDb = 4.0f;
-constexpr float fastSpeed = 1.0f, calmSpeed = 0.2f; // дБ в секунду
+constexpr float limitDb = 18.0f;
+constexpr float fastSpeed = 6.0f, calmSpeed = 0.3f; // дБ в секунду
 } // namespace
 
 double AutoGain::Meter::power (const float* frame, int channels)

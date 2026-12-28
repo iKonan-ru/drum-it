@@ -10,6 +10,7 @@
 #include "Ramp.h"
 #include "Settings.h"
 #include "SnareRing.h"
+#include "Squeeze.h"
 #include "TomBalance.h"
 
 namespace drumit
@@ -121,7 +122,7 @@ public:
     void process (const float* key, float* frame, int channels, float keyGain, bool levelUnknown);
     // на последнем отсчёте начался удар
     bool hit() const { return onset; }
-    // подавление компрессора, дБ; в режимах без него - приглушение резких частот
+    // наибольшее подавление, дБ: многополосное сжатие, компрессор или, где его нет, приглушение резких частот
     float reduction() const;
 
     // действующие атака и хвост: участок удара и усиление
@@ -148,6 +149,7 @@ private:
     std::array<DynamicBand, 2> bands; // приглушение гула, звона и резких частот
     double bandsFrom = 0.0;           // мс от начала удара
     TomBalance tomBalance;
+    Squeeze squeeze;
     Compressor main, parallel;
     Filter topSplit, parallelTop;
     Ramp share;

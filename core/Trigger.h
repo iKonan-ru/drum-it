@@ -33,13 +33,15 @@ public:
     {
         int ago = 0;        // отсчётов от начала удара
         float peak = 0.0f;  // пик первых 3 мс
+        bool loud = false, tooSoon = false; // не тише порога; раньше Retrigger
+        bool fires() const { return loud && ! tooSoon; }
     };
 
     void prepare (double sampleRate);
     void reset();
     // threshold - наименьший пик; retriggerMs - наименьшее время между запусками
     void set (float threshold, float retriggerMs);
-    // peak - вход до обработки; true - удар распознан
+    // peak - вход до обработки; true - удар распознан, запускать ли сэмплы - hit.fires()
     bool process (float peak, bool onset, Hit& hit);
 
 private:

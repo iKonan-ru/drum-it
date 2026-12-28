@@ -101,7 +101,7 @@ public:
 
     // одинакова для Standard и High Quality и для всех частот проекта
     static constexpr int latency = 17;
-    static constexpr float usualDrive = 1.5848932f, busDrive = 2.5118864f; // +4 и +8 дБ
+    static constexpr float usualDrive = 2.8183829f, busDrive = 3.9810717f; // +9 и +12 дБ
 
     explicit Shaper (Curve c) : curve (c) {}
 

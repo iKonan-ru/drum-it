@@ -13,8 +13,8 @@ namespace
 constexpr float activePower = 1.0e-5f; // -50 dBFS
 constexpr double lowHz = 79.0, lowQ = 1.05;     // 50-125 Гц
 constexpr double stickHz = 3160.0, stickQ = 1.05; // 2-5 кГц
-constexpr float maxAttackDb = 5.0f, maxStickDb = 1.5f;
-constexpr float maxEqDb = 6.0f, maxTailDb = 10.0f;
+constexpr float maxAttackDb = 12.0f, maxStickDb = 3.0f;
+constexpr float maxEqDb = 12.0f, maxTailDb = 20.0f;
 
 float onePole (double ms, double sampleRate)
 {
@@ -92,8 +92,8 @@ void TomBalance::update (const Settings& settings, float attackDb, bool restart)
 
     move (share, automatic ? 1.0f : 0.0f);
     // дБ поддержки тела; обертон - пропорционально
-    move (depth, law::eq.apply (Range3 { 0, 1.5f, 3 }.at (settings.macros[0]), amount, 0.0f, maxEqDb));
-    const Range3 limit = automatic ? Range3 { 0, 5, 8 } : Range3 { 0, 1, 5 };
+    move (depth, law::eq.apply (Range3 { 0, 3, 7 }.at (settings.macros[0]), amount, 0.0f, maxEqDb));
+    const Range3 limit = automatic ? Range3 { 0, 8, 16 } : Range3 { 0, 3, 12 };
     move (hum, law::transient.apply (limit.at (settings.macros[3]), amount, 0.0f, maxTailDb));
     move (stickRoom, std::min (law::transient.apply (maxStickDb, amount, 0.0f, maxStickDb),
                                std::max (0.0f, maxAttackDb - attackDb)));
@@ -282,7 +282,7 @@ void TomBalance::process (const float* key, float keyGain, float* frame, int cha
             const float b = noteBand.process (i, frame[c]);
             notePower[i] += (b * b - notePower[i]) * notePowerStep;
             const float loud = std::sqrt (2.0f * notePower[i]) + 1.0e-6f;
-            added[i] = harmonicBand.process (i, 0.18f * b * b / loud) * harmonic * bodyShape * part * support / 1.5f;
+            added[i] = harmonicBand.process (i, 0.18f * b * b / loud) * harmonic * bodyShape * part * std::min (support / 1.5f, 3.5f);
         }
 
     lift (body, std::min (body.peakDb * support, maxEqDb) * bodyShape * part);

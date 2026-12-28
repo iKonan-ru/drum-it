@@ -5,7 +5,10 @@ namespace drumit::ui
 
 namespace
 {
-constexpr int firstRow = 73, rowHeight = 62;
+constexpr int firstRow = 129, rowHeight = 46;
+const juce::Rectangle<int> hitArea { 66, 12, 660, 92 };
+constexpr float quietestDb = -50.0f, loudestDb = 6.0f; // шкала ударов
+constexpr int valueX = 884;
 constexpr float waveLeft = 8.0f, waveWidth = 230.0f;
 } // namespace
 
@@ -74,9 +77,111 @@ juce::String WaveView::getTooltip()
 
 // ---------------------------------------------------------------------------------------------
 
-LayerPanel::LayerPanel (Processor& p, int m, std::function<void (int)> c) : processor (p), mode (m), choose (std::move (c))
+HitView::HitView (juce::RangedAudioParameter& p, juce::String title, juce::String hint, HitTrace& t)
+    : Control (p, std::move (title), std::move (hint)), trace (t)
+{
+    setSliderStyle (juce::Slider::LinearBarVertical);
+    setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
+    setSliderSnapsToMousePosition (true);
+    setMouseCursor (juce::MouseCursor::UpDownResizeCursor);
+    trace.read ([] (const HitTrace::Moment&) {}); // пока панель была закрыта, скопилось старое
+}
+
+// линия стоит на той же шкале, что и удары, а не растянута на весь ход параметра
+double HitView::valueToProportionOfLength (double db)
+{
+    return (db - static_cast<double> (quietestDb)) / static_cast<double> (loudestDb - quietestDb);
+}
+
+double HitView::proportionOfLengthToValue (double part)
+{
+    return juce::jlimit (getMinimum(), getMaximum(), static_cast<double> (quietestDb) + part * static_cast<double> (loudestDb - quietestDb));
+}
+
+float HitView::heightOf (float db) const
+{
+    return static_cast<float> (getHeight()) * juce::jlimit (0.0f, 1.0f, (loudestDb - db) / (loudestDb - quietestDb));
+}
+
+void HitView::update()
+{
+    bool moved = false;
+    trace.read ([&] (const HitTrace::Moment& moment) {
+        // через секунду тишины картина останавливается: порог удобно ставить и после остановки воспроизведения
+        quiet = moment.level > quietestDb ? 0 : quiet + 1;
+        if (quiet > juce::roundToInt (1000.0 / HitTrace::momentMs))
+            return;
+        moments[next] = moment;
+        next = (next + 1) % moments.size();
+        heard |= quiet == 0;
+        moved = true;
+    });
+    if (moved && heard)
+        repaint();
+}
+
+void HitView::paint (juce::Graphics& g)
+{
+    const auto area = getLocalBounds().toFloat();
+    g.setColour (juce::Colour (0x66110e0c));
+    g.fillRoundedRectangle (area, 3.0f);
+    g.setColour (colour::rule.withAlpha (0.19f));
+    for (const float db : { 0.0f, -20.0f, -40.0f })
+        g.fillRect (0.0f, heightOf (db), area.getWidth(), 1.0f);
+
+    const auto threshold = static_cast<float> (getValue());
+    if (! heard)
+        drawText (g, "Play the track to see its hits", area.getCentreX(), area.getCentreY() + 5.0f, 13.5f, colour::dim);
+    else
+    {
+        const float width = area.getWidth() / static_cast<float> (shown);
+        const auto at = [this] (size_t i) -> const HitTrace::Moment& { return moments[(next + i) % shown]; };
+        juce::Path level;
+        level.startNewSubPath (0.0f, area.getBottom());
+        for (size_t i = 0; i < shown; ++i)
+            level.lineTo ((static_cast<float> (i) + 0.5f) * width, heightOf (at (i).level));
+        level.lineTo (area.getRight(), area.getBottom());
+        level.closeSubPath();
+        g.setColour (colour::dim.withAlpha (0.25f));
+        g.fillPath (level);
+
+        for (size_t i = 0; i < shown; ++i)
+        {
+            const auto& moment = at (i);
+            if (moment.hit <= quietestDb)
+                continue;
+            const float x = (static_cast<float> (i) + 0.5f) * width, y = heightOf (moment.hit);
+            const bool fires = moment.hit >= threshold && ! moment.tooSoon;
+            if (fires)
+            {
+                g.setColour (colour::glow.withAlpha (0.2f));
+                g.fillEllipse (juce::Rectangle<float> (13.0f, 13.0f).withCentre ({ x, y }));
+            }
+            g.setColour (fires ? colour::gold : juce::Colour (0xff857a70));
+            g.fillRect (x - 0.75f, y, 1.5f, area.getBottom() - y);
+            g.fillEllipse (juce::Rectangle<float> (6.0f, 6.0f).withCentre ({ x, y }));
+        }
+    }
+
+    const float y = heightOf (threshold);
+    g.setColour (colour::glow.withAlpha (over ? 0.3f : 0.15f));
+    g.fillRect (0.0f, y - 2.5f, area.getWidth(), 5.0f);
+    g.setColour (over ? juce::Colours::white : colour::gold);
+    g.fillRect (0.0f, y - 0.75f, area.getWidth(), 1.5f);
+    g.fillRoundedRectangle (juce::Rectangle<float> (18.0f, 7.0f).withCentre ({ area.getRight() - 14.0f, y }), 2.0f);
+}
+
+// ---------------------------------------------------------------------------------------------
+
+LayerPanel::LayerPanel (Processor& p, int m, std::function<void (int)> c)
+    : processor (p), mode (m),
+      hits (parameter (modeId (m, "Layer Threshold")), "Threshold",
+            ru ("Тяните линию: удары выше неё, золотые, запускают сэмплы, серые - нет. 0 dB - обычный удар этой дорожки."), p.hits()),
+      choose (std::move (c))
 {
     setSize (Artwork::width, height);
+    hits.setBounds (hitArea);
+    addAndMakeVisible (hits);
     update();
 }
 
@@ -124,23 +229,23 @@ void LayerPanel::build()
         addAndMakeVisible (*made);
         widgets.push_back (std::move (made));
     };
-    number (modeId (mode, "Layer Threshold"), "Threshold", "Удары, которые тише обычного больше чем на столько, сэмплы не запускают.", 378, 34, 15, 84, colour::gold);
-    number (modeId (mode, "Layer Dynamics"), "Dynamics", "Насколько громкость сэмпла повторяет силу удара. 0 - все удары одинаковые.", 588, 34, 15, 60, colour::gold);
-    number (modeId (mode, "Layer Retrigger"), "Retrigger", "Наименьшее время между двумя запусками. Больше - меньше двойных срабатываний.", 778, 34, 15, 70, colour::gold);
+    number (modeId (mode, "Layer Threshold"), "Threshold", "Удары, которые тише обычного больше чем на столько, сэмплы не запускают.", valueX, 36, 15, 84, colour::gold);
+    number (modeId (mode, "Layer Dynamics"), "Dynamics", "Насколько громкость сэмпла повторяет силу удара. 0 - все удары одинаковые.", valueX, 66, 15, 84, colour::gold);
+    number (modeId (mode, "Layer Retrigger"), "Retrigger", "Наименьшее время между двумя запусками. Больше - меньше двойных срабатываний.", valueX, 96, 15, 84, colour::gold);
 
     auto& samples = processor.samples;
     for (int i = 0; i < LayerSettings::slots; ++i)
     {
         const int y = firstRow + rowHeight * i;
         const auto icon = [&] (int x, Icon which, const char* name, const char* hint) -> Button& {
-            return button ({ x, y + 12, 36, 36 }, name, Button::icon (which, 20), hint);
+            return button ({ x, y + 5, 36, 36 }, name, Button::icon (which, 20), hint);
         };
         if (samples.canUndo (mode, i))
             icon (849, Icon::undo, "Undo", "Вернуть сэмпл, который был до последней замены или удаления.").onClick = [this, i] { processor.samples.undo (mode, i); };
 
         if (samples.slot (mode, i).file == nullptr)
         {
-            button ({ 80, y + 10, 420, 42 }, "Add sample",
+            button ({ 80, y + 2, 420, 42 }, "Add sample",
                     [] (juce::Graphics& g, juce::Rectangle<float>, bool, bool over) {
                         const auto tint = over ? colour::gold : colour::ink;
                         drawIcon (g, Icon::plus, { 10, 12, 18, 18 }, tint);
@@ -154,7 +259,7 @@ void LayerPanel::build()
         icon (76, Icon::play, "Play", "Прослушать сэмпл с громкостью обычного удара. В DAW звук должен быть включён.").onClick = [this, i] { processor.samples.audition (mode, i); };
 
         auto wave = std::make_unique<WaveView> (samples, mode, i);
-        wave->setBounds (118, y + 30, 246, 26);
+        wave->setBounds (118, y + 19, 246, 26);
         addAndMakeVisible (*wave);
         waves[static_cast<size_t> (i)] = wave.get();
         widgets.push_back (std::move (wave));
@@ -168,9 +273,9 @@ void LayerPanel::build()
         toggle (424, Icon::polarity, "Polarity", "Invert", "");
         polarities[static_cast<size_t> (i)] = static_cast<Button*> (widgets.back().get());
         sides[static_cast<size_t> (i)] = 2;
-        number (layerId (mode, i, "Level"), "Level", "Громкость этого слоя.", 514, y + 36, 14, 80, colour::ink);
-        number (layerId (mode, i, "Pitch"), "Pitch", "Высота в полутонах, длина меняется вместе с ней.", 603, y + 36, 14, 70, colour::ink);
-        number (layerId (mode, i, "Offset"), "Offset", "Сдвиг слоя относительно удара.", 696, y + 36, 14, 84, colour::ink);
+        number (layerId (mode, i, "Level"), "Level", "Громкость этого слоя.", 514, y + 28, 14, 80, colour::ink);
+        number (layerId (mode, i, "Pitch"), "Pitch", "Высота в полутонах, длина меняется вместе с ней.", 603, y + 28, 14, 70, colour::ink);
+        number (layerId (mode, i, "Offset"), "Offset", "Сдвиг слоя относительно удара.", 696, y + 28, 14, 84, colour::ink);
         toggle (770, Icon::mute, "Mute", "Mute", "Выключить слой. Важнее, чем Solo.");
         auto& solo = icon (814, Icon::solo, "Solo", "Слышать только этот слой и живой барабан. Сбрасывается при открытии проекта.");
         solo.onClick = [this, i] {
@@ -185,6 +290,7 @@ void LayerPanel::build()
 
 void LayerPanel::update()
 {
+    hits.update();
     if (std::exchange (version, processor.samples.version()) != processor.samples.version())
         build();
 
@@ -219,29 +325,31 @@ void LayerPanel::paint (juce::Graphics& g)
     for (int i = 0; i < LayerSettings::slots; ++i)
         g.fillRect (24.0f, static_cast<float> (firstRow + rowHeight * i), 912.0f, 1.0f);
 
-    drawText (g, "SAMPLE LAYERS", 34, 34, 14, colour::ink, left, 0.16f);
-    drawText (g, "Threshold", 290, 34, 15, colour::dim);
-    drawText (g, "Dynamics", 525, 34, 15, colour::dim);
-    drawText (g, "Retrigger", 712, 34, 15, colour::dim);
-    drawText (g, "File and attack marker", 126, 64, 13.5f, colour::dim, left);
-    drawText (g, "Level", 514, 64, 13.5f, colour::dim);
-    drawText (g, "Pitch", 603, 64, 13.5f, colour::dim);
-    drawText (g, "Offset", 696, 64, 13.5f, colour::dim);
+    for (const int db : { 0, -20, -40 })
+    {
+        const float part = (loudestDb - static_cast<float> (db)) / (loudestDb - quietestDb);
+        drawText (g, db == 0 ? "0 dB" : withMinus (juce::String (db)), 58, hitArea.toFloat().getY() + hitArea.toFloat().getHeight() * part + 5.0f,
+                  13, colour::dim, juce::Justification::centredRight);
+    }
+    drawText (g, "Threshold", 752, 36, 15, colour::dim, left);
+    drawText (g, "Dynamics", 752, 66, 15, colour::dim, left);
+    drawText (g, "Retrigger", 752, 96, 15, colour::dim, left);
+    drawText (g, "File and attack marker", 126, 123, 13.5f, colour::dim, left);
+    drawText (g, "Level", 514, 123, 13.5f, colour::dim);
+    drawText (g, "Pitch", 603, 123, 13.5f, colour::dim);
+    drawText (g, "Offset", 696, 123, 13.5f, colour::dim);
 
-    int count = 0;
     for (int i = 0; i < LayerSettings::slots; ++i)
     {
         const auto file = processor.samples.slot (mode, i).file;
         const auto y = static_cast<float> (firstRow + rowHeight * i);
-        drawText (g, juce::String (i + 1), 48, y + 36.0f, 16, file == nullptr ? colour::dim : colour::gold);
+        drawText (g, juce::String (i + 1), 48, y + 28.0f, 16, file == nullptr ? colour::dim : colour::gold);
         if (file == nullptr)
             continue;
-        ++count;
         g.setColour (colour::ink);
         g.setFont (font (14, Weight::regular));
-        g.drawText (file->name, juce::Rectangle<float> (126.0f, y + 5.0f, 246.0f, 24.0f), left, true);
+        g.drawText (file->name, juce::Rectangle<float> (126.0f, y + 1.0f, 246.0f, 20.0f), left, true);
     }
-    drawText (g, juce::String (count) + " of 3", 916, 34, 14, colour::dim, juce::Justification::centredRight);
 }
 
 } // namespace drumit::ui

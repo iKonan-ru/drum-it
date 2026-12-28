@@ -16,7 +16,7 @@ float onePole (double ms, double sampleRate)
 }
 
 // найденный звон рабочего: узко, предел по характерам Tight, Punch, Big
-constexpr std::array<float, 3> ringLimit { 4.0f, 3.5f, 2.5f };
+constexpr std::array<float, 3> ringLimit { 8.0f, 7.0f, 5.0f };
 constexpr double ringQ = 5.0;
 constexpr float ringAllowedDb = -20.0f;
 
@@ -29,7 +29,7 @@ float smooth (double x)
 }
 
 // пределы раздела 4
-constexpr float maxAttackDb = 5.0f, minAttackDb = -10.0f, maxTailDb = 4.0f, minTailDb = -10.0f;
+constexpr float maxAttackDb = 12.0f, minAttackDb = -18.0f, maxTailDb = 12.0f, minTailDb = -24.0f, maxEqDb = 15.0f;
 
 struct ModeDynamics
 {
@@ -51,37 +51,37 @@ const ModeDynamics& dynamicsOf (Mode mode)
         const auto all = [] (Compressor::Setup s) { return std::array { s, s, s }; };
 
         // Punch, Tight
-        t[1] = { 1, 3, { -1, 1.5f, 4 }, { 1, -1, -5 }, { 22, 65, 160, 400 }, { 0, 0, 1.5f }, { 0, 1.5f, 0.5f },
-                 { { { -18, 2.5f, 24, 85, 0, 3 }, { -18, 2.5f, 30, 110, 0, 3 }, { -18, 4, 28, 70, 0, 4.5f } } }, { 0.08f, 0.14f, 0.18f } };
+        t[1] = { 1, 3, { -4, 3, 9 }, { 5, -3, -14 }, { 22, 65, 160, 400 }, { 0, 0, 2.5f }, { 0, 3, 1 },
+                 { { { -18, 4, 22, 85, 0, 5 }, { -18, 4, 28, 110, 0, 5 }, { -18, 6, 26, 70, 0, 8 } } }, { 0.2f, 0.35f, 0.5f } };
         // Attack, Sustain
-        t[2] = { 1, 4, { -1.5f, 1, 3 }, { -5, 0, 4 }, { 18, 18, 50, 250 }, { 0, 0, 0.5f }, { -3.5f, 0, 2.5f },
-                 { { { -18, 2, 15, 80, 0, 2.5f }, { -18, 2, 18, 105, 0, 3 }, { -18, 3, 22, 140, 0, 4 } } }, { 0.05f, 0.07f, 0.12f } };
+        t[2] = { 1, 4, { -4, 2.5f, 8 }, { -12, 0, 9 }, { 18, 18, 50, 250 }, { 0, 0, 1 }, { -5, 0, 3.5f },
+                 { { { -18, 3, 13, 80, 0, 4 }, { -18, 4, 16, 105, 0, 5 }, { -18, 5, 20, 140, 0, 7 } } }, { 0.15f, 0.22f, 0.4f } };
         // Softness, Wash
-        t[3] = { 1, 2, { 0, -1.5f, -3 }, { -2, 0, 2.5f }, { 9, 20, 35, 105 }, {}, {}, {} };
+        t[3] = { 1, 2, { 0, -2.5f, -8 }, { -8, 0, 8 }, { 9, 20, 35, 105 }, {}, {}, {} };
         // Attack, Sustain
-        t[4] = { 1, 2, { -1, 1.5f, 3.5f }, { -3, 0.5f, 2 }, { 24, 45, 70, 180 }, {}, {},
-                 all ({ -18, 2, 26, 115, 65, 2.5f }) };
+        t[4] = { 1, 2, { -4, 3, 9 }, { -9, 1, 8 }, { 24, 45, 70, 180 }, {}, {},
+                 all ({ -18, 4, 24, 115, 65, 5 }) };
         // Size
-        t[6] = { -1, 1, {}, { -3, 0, 2.5f }, { 0, 85, 130, 380 }, {}, {}, {} };
-        t[7] = { 1, -1, { -3, 0, 2.5f }, {}, { 14, 0, 0, 0 }, {}, {}, all ({ -18, 1.5f, 15, 70, 0, 1.5f }), { 0.04f, 0.04f, 0.04f } };
+        t[6] = { -1, 1, {}, { -10, 0, 8 }, { 0, 85, 130, 380 }, {}, {}, {} };
+        t[7] = { 1, -1, { -8, 1, 8 }, {}, { 14, 0, 0, 0 }, {}, {}, all ({ -18, 3, 13, 70, 0, 4 }), { 0.15f, 0.15f, 0.15f } };
         // порог ниже, чем у отдельных барабанов: микс между ударами намного тише самих ударов
         // Punch
-        t[8] = { 1, -1, { -2.5f, 0, 3 }, {}, { 22, 0, 0, 0 }, {}, {}, {}, {} };
-        t[8].main = all ({ -26, 2, 28, 105, 85, 0 });
+        t[8] = { 1, -1, { -7, 1, 8 }, {}, { 22, 0, 0, 0 }, {}, {}, {}, {} };
+        t[8].main = all ({ -26, 4, 28, 105, 85, 0 });
 
         const auto band = [&] (size_t mode, size_t i, DynamicBand::Setup b, std::array<float, 3> limit) {
             t[mode].bands[i] = b;
             t[mode].bandLimit[i] = limit;
         };
-        band (1, 0, { 260, 1.3 }, { 2.5f, 1.2f, 3 });
-        band (2, 0, { 720, 2.2 }, { 2.5f, 2, 1.5f });
+        band (1, 0, { 260, 1.3 }, { 5, 2.5f, 6 });
+        band (2, 0, { 720, 2.2 }, { 5, 4, 3 });
         t[2].bandsFrom = 18.0; // звон, а не сам удар
         band (3, 0, { 7200, 1.1, 0.7, 48, 0, true }, {});
-        band (4, 0, { 360, 1.1 }, { 2, 2, 2 });
-        band (5, 0, { 4300, 1.8, 2, 75, 0, true, 1.5f, 0.8f }, {});
-        band (5, 1, { 8500, 1.1, 1, 100, 0, true, 1.5f, 0.8f }, {});
-        band (6, 0, { 6800, 1.2, 5, 90, 0, true }, { 2, 2, 2 });
-        band (7, 0, { 3100, 1.2, 1.5, 65 }, { 1.5f, 1.5f, 1.5f });
+        band (4, 0, { 360, 1.1 }, { 4, 4, 4 });
+        band (5, 0, { 4300, 1.8, 2, 75, 0, true, 0.5f, 1.2f }, {});
+        band (5, 1, { 8500, 1.1, 1, 100, 0, true, 0.5f, 1.2f }, {});
+        band (6, 0, { 6800, 1.2, 5, 90, 0, true }, { 3, 3, 3 });
+        band (7, 0, { 3100, 1.2, 1.5, 65 }, { 3, 3, 3 });
         return t;
     }();
     return table[static_cast<size_t> (mode)];
@@ -329,6 +329,7 @@ void Dynamics::prepare (double sampleRate)
     kickTone.prepare (sampleRate);
     snareRing.prepare (sampleRate);
     tomBalance.prepare (sampleRate);
+    squeeze.prepare (sampleRate);
     main.prepare (sampleRate);
     for (auto& band : bands)
         band.prepare (sampleRate);
@@ -344,6 +345,7 @@ void Dynamics::reset()
     kickTone.reset();
     snareRing.reset();
     tomBalance.reset();
+    squeeze.reset();
     main.reset();
     for (auto& band : bands)
         band.reset();
@@ -386,7 +388,7 @@ void Dynamics::update (const Settings& settings, int lookahead, int controlStep)
     float tailDb = tailShift.db;
     topOnly = mode == Mode::hiHat;
     if (topOnly && dense)
-        tailDb = std::min (tailDb, 1.0f);
+        tailDb = std::min (tailDb, 3.0f);
     transient.set (d.zones, attackDb, tailDb, lookahead, restart);
 
     if (mode == Mode::kick)
@@ -397,9 +399,9 @@ void Dynamics::update (const Settings& settings, int lookahead, int controlStep)
     // динамический EQ; у хэта и оверхедов предел задают Softness и Smooth
     std::array<float, 2> limits { d.bandLimit[0][character], d.bandLimit[1][character] };
     if (mode == Mode::hiHat)
-        limits[0] = Range3 { 0, 2, 4 }.at (knob (1));
+        limits[0] = Range3 { 0, 4, 10 }.at (knob (1));
     else if (mode == Mode::overheads)
-        limits = { Range3 { 0, 1.8f, 3.5f }.at (knob (1)), Range3 { 0, 1.2f, 3 }.at (knob (1)) };
+        limits = { Range3 { 0, 4, 9 }.at (knob (1)), Range3 { 0, 3, 8 }.at (knob (1)) };
     // пока звон рабочего не найден, работает широкая полоса на обычном для него месте
     const auto& rings = snareRing.found();
     const bool ringing = mode == Mode::snare && (rings[0] > 0.0f || rings[1] > 0.0f);
@@ -407,14 +409,14 @@ void Dynamics::update (const Settings& settings, int lookahead, int controlStep)
         for (size_t i = 0; i < limits.size(); ++i)
             limits[i] = rings[i] > 0.0f ? ringLimit[character] : 0.0f;
     for (auto& limit : limits)
-        limit = law::eq.apply (limit, amount, 0.0f, 6.0f);
+        limit = law::eq.apply (limit, amount, 0.0f, maxEqDb);
 
-    // вместе не глубже: Softness с атакой верха - 5 дБ, две полосы оверхедов - 6 дБ
+    // вместе не глубже: Softness с атакой верха - 14 дБ, две полосы оверхедов - 18 дБ
     if (mode == Mode::hiHat)
-        limits[0] = std::min (limits[0], std::max (0.0f, 5.0f + attackDb));
-    else if (mode == Mode::overheads && limits[0] + limits[1] > 6.0f)
+        limits[0] = std::min (limits[0], std::max (0.0f, 14.0f + attackDb));
+    else if (mode == Mode::overheads && limits[0] + limits[1] > 18.0f)
     {
-        const float scale = 6.0f / (limits[0] + limits[1]);
+        const float scale = 18.0f / (limits[0] + limits[1]);
         limits[0] *= scale;
         limits[1] *= scale;
     }
@@ -442,9 +444,9 @@ void Dynamics::update (const Settings& settings, int lookahead, int controlStep)
     if (mode == Mode::drumBus)
     {
         // Glue задаёт предел, Punch - атаку
-        setup.limitDb = Range3 { 0, 1.2f, 3 }.at (knob (0));
+        setup.limitDb = Range3 { 0, 3, 7 }.at (knob (0));
         setup.attackMs = Range3 { 8, 28, 45 }.at (knob (1));
-        highest = 4.5f;
+        highest = 10.0f;
     }
     setup.limitDb = law::compression.apply (setup.limitDb, amount, 0.0f, highest);
     main.set (setup);
@@ -454,17 +456,22 @@ void Dynamics::update (const Settings& settings, int lookahead, int controlStep)
     float part = 0.0f;
     if (mode == Mode::room)
     {
-        part = law::blend.apply (Range3 { 0, 0.25f, 0.7f }.at (knob (0)), amount, 0.0f, 0.85f);
+        part = law::blend.apply (Range3 { 0, 0.35f, 0.8f }.at (knob (0)), amount, 0.0f, 1.0f);
         // отпускает быстро, чтобы хвост комнаты поднимался между ударами
         parallel.set ({ -34, 6, 8, 60, 90, 18, 12 });
     }
     else if (mode == Mode::drumBus)
     {
-        part = law::blend.apply (Range3 { 0, 0.12f, 0.5f }.at (knob (2)), amount, 0.0f, 0.8f);
+        part = law::blend.apply (Range3 { 0, 0.2f, 0.6f }.at (knob (2)), amount, 0.0f, 0.9f);
         // бочка ветвью почти не управляет: иначе хэт дышал бы вслед за ней
         parallel.set ({ -34, 5, 12, 90, 300, 18, 10 });
     }
     parallel.adapt (controlStep);
+
+    // многополосное сжатие ведёт сам Amount, а в комнате и на шине - ещё и ручка плотности
+    const int densityMacro = mode == Mode::room ? 0 : mode == Mode::drumBus ? 2 : -1;
+    const float depth = densityMacro < 0 ? 0.5f : Range3 { 0, 0.45f, 0.8f }.at (knob (densityMacro));
+    squeeze.set (mode, law::blend.apply (depth, amount, 0.0f, 1.0f), restart);
     restart ? share.snap (part) : share.set (part);
 }
 
@@ -486,14 +493,14 @@ std::array<Dynamics::Shift, 2> Dynamics::shifts (const Settings& settings)
 float Dynamics::reduction() const
 {
     const bool compressor = mode == Mode::drumBus || dynamicsOf (mode).main[0].limitDb > 0.0f;
-    return compressor ? main.reduction() : std::max (bands[0].reduction(), bands[1].reduction());
+    return std::max (squeeze.reduction(), compressor ? main.reduction() : std::max (bands[0].reduction(), bands[1].reduction()));
 }
 
 float Dynamics::saturation (const Settings& settings)
 {
     // у Drum Bus долю задаёт ручка Color
     const float part = settings.mode == Mode::drumBus
-                           ? Range3 { 0, 0.15f, 0.6f }.at (settings.macros[3])
+                           ? Range3 { 0, 0.25f, 0.8f }.at (settings.macros[3])
                            : dynamicsOf (settings.mode).saturation[static_cast<size_t> (settings.character)];
     return law::blend.apply (part, settings.amount, 0.0f, 1.0f);
 }
@@ -538,6 +545,8 @@ void Dynamics::process (const float* key, float* frame, int channels, float keyG
     const bool allowed = transient.sinceHit() >= bandsFrom;
     for (auto& band : bands)
         band.process (frame, channels, allowed);
+    // до атаки и хвоста: ручки управляют уже сжатым звуком
+    squeeze.process (key, frame, channels);
 
     if (mode == Mode::toms)
     {

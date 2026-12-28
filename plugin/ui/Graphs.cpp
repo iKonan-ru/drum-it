@@ -11,7 +11,7 @@ constexpr float beforeHitMs = 1.0f;
 
 float atMs (double ms) { return hitX + hitWidth * static_cast<float> (ms / 260.0); }
 float atHz (double hz) { return toneX + toneWidth * static_cast<float> (std::log (hz / 20.0) / std::log (1000.0)); }
-float atDb (float db) { return middle - juce::jlimit (-9.0f, 9.0f, db) * 6.6f; }
+float atDb (float db) { return middle - juce::jlimit (-17.0f, 17.0f, db) * 3.5f; }
 double hzOf (double part) { return 20.0 * std::pow (1000.0, part); }
 } // namespace
 
@@ -316,7 +316,7 @@ void Graphs::paint (juce::Graphics& g)
         if (hz != 100 && hz != 500 && hz != 2000)
             label (hz < 1000 ? juce::String (hz) : juce::String (hz / 1000) + "k", atHz (hz), 182.0f, colour::dim);
     }
-    for (const int db : { -6, 0, 6 })
+    for (const int db : { -12, 0, 12 })
     {
         g.setColour (grid);
         g.fillRect (toneX, atDb (static_cast<float> (db)), toneWidth, 1.0f);

@@ -46,6 +46,7 @@ public:
     // для окна
     juce::AudioProcessorValueTreeState& parameters() { return state; }
     const Engine& engine() const { return core; }
+    HitTrace& hits() { return core.hitTrace; }
     Settings settings() const;
     Monitor monitor;
     // Solo живёт до закрытия проекта; номер режима - 1 или 2

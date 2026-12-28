@@ -23,6 +23,7 @@ int lookahead (Mode mode, double sampleRate)
         case Mode::snare:
             return static_cast<int> (std::ceil (sampleRate * detectorSeconds));
         case Mode::hiHat:
+        case Mode::overheads:
         case Mode::room:
             return static_cast<int> (sampleRate * attackSeconds);
         case Mode::toms:
@@ -33,7 +34,6 @@ int lookahead (Mode mode, double sampleRate)
             // нелинейностей две, вместе с ними - те же 1 мс
             return static_cast<int> (sampleRate * attackSeconds) - 2 * Shaper::latency;
         case Mode::none:
-        case Mode::overheads:
             break;
     }
     return 0;
@@ -180,9 +180,26 @@ void Engine::launch (const Trigger::Hit& hit)
     const float peak = 20.0f * std::log10 (hit.peak) - earlyDb (active.mode);
     // первый удар на дорожке считается обычным
     const float usual = hitLevel.foundDb() == 0.0f || hitLevel.urgent() ? peak : hitLevel.foundDb();
+    moment.hit = std::max (moment.hit, peak - usual);
+    moment.tooSoon = hit.tooSoon;
+    if (! hit.fires())
+        return;
     const float force = std::clamp (peak - usual, -36.0f, 3.0f) * active.layers.dynamics / 100.0f;
     // звук к этому месту задержан на опережение детектора и насыщение
     layersOf (active.mode).trigger (lead + Shaper::latency - hit.ago, toGain (usual - HitLevel::reference + force));
+}
+
+void Engine::trace (float peak)
+{
+    momentPeak = std::max (momentPeak, peak);
+    if (--momentLeft > 0)
+        return;
+    if (const float usual = hitLevel.foundDb(); usual != 0.0f)
+        moment.level = std::max (20.0f * std::log10 (std::max (momentPeak, 1.0e-6f)) - usual, HitTrace::nothing);
+    hitTrace.write (moment);
+    moment = {};
+    momentPeak = 0.0f;
+    momentLeft = static_cast<int> (rate * HitTrace::momentMs / 1000.0);
 }
 
 void Engine::control (bool switching)
@@ -215,20 +232,20 @@ void Engine::control (bool switching)
     // пока громкость дорожки не найдена, предел стоял бы не на своём месте
     peaks.set (limitsPeaks (settings.mode) && hitLevel.foundDb() != 0.0f ? std::min (settings.amount / 50.0f, 1.0f) : 0.0f, settings.highQuality);
 
-    // у Drum Bus предел пиков поднимается вместе с Punch, иначе он съел бы прибавку удара
-    const float room = settings.mode == Mode::drumBus ? toGain (-std::max (0.0f, Dynamics::shifts (settings)[0].db)) : 1.0f;
+    // предел пиков поднимается вместе с атакой, иначе он съел бы прибавку удара
+    const float room = toGain (-0.75f * std::max (0.0f, Dynamics::shifts (settings)[0].db));
     fresh ? peakRoom.snap (room) : peakRoom.set (room);
 
     if (settings.mode == Mode::snare)
     {
         // комната по характерам: Tight, Punch, Big
         constexpr std::array<float, 3> size { 0.6f, 1.0f, 1.4f };
-        const float part = Range3 { 0, 0.05f, 0.12f }.at (settings.macros[3]) * size[static_cast<size_t> (settings.character)];
+        const float part = Range3 { 0, 0.09f, 0.35f }.at (settings.macros[3]) * size[static_cast<size_t> (settings.character)];
         space.set (law::space.apply (part, settings.amount, 0.0f, 1.0f), Range3 { 0.32f, 0.48f, 0.8f }.at (settings.macros[3]), 14.0f, fresh);
     }
     else if (settings.mode == Mode::percussion)
     {
-        const float part = Range3 { 0, 0.03f, 0.09f }.at (settings.macros[3]);
+        const float part = Range3 { 0, 0.07f, 0.28f }.at (settings.macros[3]);
         space.set (law::space.apply (part, settings.amount, 0.0f, 1.0f), Range3 { 0.25f, 0.35f, 0.55f }.at (settings.macros[3]), 9.0f, fresh);
     }
 
@@ -374,6 +391,7 @@ void Engine::process (float* const* audio, int channels, int frames, const Setti
         {
             if (Trigger::Hit hit; trigger.process (peak, dynamics.hit(), hit))
                 launch (hit);
+            trace (peak);
             std::array<float, maxChannels> layer {};
             layersOf (active.mode).process (layer.data(), frame.data(), channels);
             for (size_t c = 0; c < static_cast<size_t> (channels); ++c)

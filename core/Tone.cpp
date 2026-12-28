@@ -32,26 +32,26 @@ const ModeTone& toneOf (Mode mode)
 {
     static const std::array<ModeTone, 9> table { {
         {},
-        { 0, { { { 0, Shape::lowShelf, 70, 0.7, { -2, 1, 3.5f }, { 0, 1, 0 } },
-                 { 2, Shape::bell, 3800, 0.9, { -3, 0.5f, 4 }, { 0, -2.5f, 1.5f } } } } },
-        { 0, { { { 0, Shape::bell, 190, 0.85, { -2, 1.5f, 4 }, { -0.5f, 0, 1.5f } },
-                 { 2, Shape::bell, 3200, 1.0, { -2, 0.7f, 3 } } } } },
-        { 110, { { { 0, Shape::bell, 850, 0.7, { -1, 0.8f, 2.5f } },
-                   { 3, Shape::highShelf, 11000, 0.7, { -2, 0, 2 } } } } },
-        { 0, { { { 0, Shape::bell, 115, 0.75, { -1.5f, 0, 3 } },
-                 { 1, Shape::bell, 3600, 0.9, { -1, 0.5f, 2 } } } } },
-        { 90, { { { 0, Shape::bell, 650, 0.7, { -1.5f, 0.5f, 2 } },
-                  { 2, Shape::highShelf, 11500, 0.7, { -2, 0, 2 } } } }, 3, { -3, 0, 1.5f } },
-        { 55, { { { 2, Shape::highShelf, 4500, 0.7, { -4, -1, 1.5f } } } }, 3, { -3, 0, 1 } },
-        { 35, { { { 0, Shape::bell, 340, 0.7, { -2, 0.4f, 2 } },
-                  { 2, Shape::highShelf, 5500, 0.7, { -3, 0, 2.5f } } } } },
+        { 0, { { { 0, Shape::lowShelf, 70, 0.7, { -6, 2.5f, 9 }, { 0, 2, 0 } },
+                 { 2, Shape::bell, 3800, 0.9, { -8, 2, 10 }, { 0, -4, 2.5f } } } } },
+        { 0, { { { 0, Shape::bell, 190, 0.85, { -6, 2.5f, 9 }, { -1, 0, 2.5f } },
+                 { 2, Shape::bell, 3200, 1.0, { -6, 2, 9 } } } } },
+        { 110, { { { 0, Shape::bell, 850, 0.7, { -5, 1, 7 } },
+                   { 3, Shape::highShelf, 11000, 0.7, { -7, 1, 8 } } } } },
+        { 0, { { { 0, Shape::bell, 115, 0.75, { -5, 1.5f, 8 } },
+                 { 1, Shape::bell, 3600, 0.9, { -4, 1.5f, 7 } } } } },
+        { 90, { { { 0, Shape::bell, 650, 0.7, { -6, 1, 7 } },
+                  { 2, Shape::highShelf, 11500, 0.7, { -7, 1, 8 } } } }, 3, { -9, 0, 6 } },
+        { 55, { { { 2, Shape::highShelf, 4500, 0.7, { -10, -1, 7 } } } }, 3, { -9, 0, 6 } },
+        { 35, { { { 0, Shape::bell, 340, 0.7, { -6, 1, 7 } },
+                  { 2, Shape::highShelf, 5500, 0.7, { -8, 0.5f, 8 } } } } },
         {},
     } };
     return table[static_cast<size_t> (mode)];
 }
 
-constexpr float maxEqDb = 6.0f;
-constexpr float maxWidthDb = 1.5f;
+constexpr float maxEqDb = 15.0f;
+constexpr float maxWidthDb = 8.0f;
 constexpr float lowestCutHz = 10.0f;
 } // namespace
 

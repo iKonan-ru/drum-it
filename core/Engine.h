@@ -7,6 +7,7 @@
 #include "AutoGain.h"
 #include "Dynamics.h"
 #include "HitLevel.h"
+#include "HitTrace.h"
 #include "Layers.h"
 #include "Ramp.h"
 #include "Settings.h"
@@ -47,6 +48,9 @@ public:
     // наибольшее подавление за последний блок, дБ
     float reductionDb() const { return shownReduction.load (std::memory_order_relaxed); }
 
+    // громкость и удары для панели Layer; пишется в режимах Kick и Snare
+    HitTrace hitTrace;
+
     // проигрыватель сэмплов режима Kick или Snare
     Layers& layersOf (Mode mode) { return players[mode == Mode::snare ? 1 : 0]; }
     const Layers& layersOf (Mode mode) const { return players[mode == Mode::snare ? 1 : 0]; }
@@ -55,6 +59,7 @@ private:
     void control (bool switching);
     void follow();
     void launch (const Trigger::Hit& hit);
+    void trace (float peak);
 
     double rate = 0.0;
     std::array<std::vector<float>, maxChannels> history;
@@ -71,6 +76,9 @@ private:
     AutoGain autoGain;
     HitLevel hitLevel;
     Trigger trigger;
+    HitTrace::Moment moment; // копится, пока не пройдёт отрезок
+    float momentPeak = 0.0f;
+    int momentLeft = 0;
     std::array<Layers, 2> players;
     float levelDb = 0.0f, level = 1.0f, levelGoal = 1.0f, levelStep = 0.0f;
     std::array<std::atomic<float>, SnareRing::most> shownRings {}, restoredRings {};

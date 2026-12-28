@@ -46,11 +46,11 @@ struct AmountLaw
 
 namespace law
 {
-inline constexpr AmountLaw eq { { 0.0f, 0.55f, 1.0f, 1.22f, 1.4f } };
+inline constexpr AmountLaw eq { { 0.0f, 0.55f, 1.0f, 1.3f, 1.6f } };
 inline constexpr AmountLaw transient { { 0.0f, 0.45f, 1.0f, 1.3f, 1.55f } };
 inline constexpr AmountLaw compression { { 0.0f, 0.5f, 1.0f, 1.35f, 1.65f } }; // предел подавления
 inline constexpr AmountLaw blend { { 0.0f, 0.35f, 1.0f, 1.5f, 2.0f } };        // доля параллельной ветви и сатурации
-inline constexpr AmountLaw space { { 0.0f, 0.6f, 1.0f, 1.1f, 1.2f } }; // возврат комнаты и Width
+inline constexpr AmountLaw space { { 0.0f, 0.6f, 1.0f, 1.2f, 1.4f } }; // возврат комнаты и Width
 } // namespace law
 
 } // namespace drumit
