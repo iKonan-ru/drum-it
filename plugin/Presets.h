@@ -38,7 +38,7 @@ private:
     Samples& samples;
     std::function<void (int)> loaded;
     juce::CriticalSection lock;
-    std::array<juce::String, 6> names;
+    std::array<juce::String, 5> names;
 };
 
 } // namespace drumit

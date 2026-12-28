@@ -12,7 +12,7 @@ constexpr double roomTail = 1.0; // отзвук комнаты
 juce::Identifier fileName (int number) { return "wav" + juce::String (number); }
 } // namespace
 
-Samples::Samples (Engine& e, const std::array<ModeValues, 6>& v, std::function<void()> c)
+Samples::Samples (Engine& e, const std::array<ModeValues, 5>& v, std::function<void()> c)
     : engine (e), values (v), changed (std::move (c)) {}
 
 void Samples::prepare (double sampleRate)

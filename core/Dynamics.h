@@ -153,7 +153,7 @@ private:
     Squeeze squeeze;
     Compressor main;
     Filter topSplit, clickSplit;
-    // хэт: атака действует только на верх, у бочки - только на низ; прибавка Wash ограничена на частых ударах
+    // тарелки: атака действует только на верх, у бочки - только на низ; прибавка Wash ограничена на частых ударах
     bool topOnly = false;
     int sinceHit = 0, lastInterval = 0;
     bool dense = false;

@@ -49,8 +49,8 @@ struct ModeDynamics
 
 const ModeDynamics& dynamicsOf (Mode mode)
 {
-    static const std::array<ModeDynamics, 6> table = [] {
-        std::array<ModeDynamics, 6> t {};
+    static const std::array<ModeDynamics, 5> table = [] {
+        std::array<ModeDynamics, 5> t {};
         const auto all = [] (Compressor::Setup s) { return std::array { s, s, s }; };
 
         // Punch, Tight, Click
@@ -61,11 +61,11 @@ const ModeDynamics& dynamicsOf (Mode mode)
         t[2] = { 1, 4, { -4, 1, 8 }, { -12, 2, 9 }, { 18, 18, 50, 250, 10 }, { 0, 0, 1 }, { -5, 0, 3.5f },
                  1, { -4, 7, 12 }, { 0, 0, 1 },
                  { { { -18, 3, 13, 80, 0, 4 }, { -18, 4, 16, 105, 0, 5 }, { -18, 5, 20, 140, 0, 7 } } }, { 0.15f, 0.22f, 0.4f } };
-        // Softness, Wash
-        t[3] = { 1, 2, { 0, -2.5f, -8 }, { -8, 0, 8 }, { 9, 20, 35, 105 }, {}, {}, {} };
         // Attack, Sustain; Attack ведёт и щелчок палочки
-        t[4] = { 1, 2, { -4, 1, 9 }, { -9, 1, 8 }, { 24, 45, 70, 180, 10 }, {}, {}, 1, { -4, 7, 12 }, {},
+        t[3] = { 1, 2, { -4, 1, 9 }, { -9, 1, 8 }, { 24, 45, 70, 180, 10 }, {}, {}, 1, { -4, 7, 12 }, {},
                  all ({ -18, 4, 24, 115, 65, 5 }) };
+        // Smooth, Wash
+        t[4] = { 1, 2, { 0, -1.5f, -8 }, { -8, 0, 8 }, { 9, 20, 35, 105 }, {}, {}, {} };
 
         const auto band = [&] (size_t mode, size_t i, DynamicBand::Setup b, std::array<float, 3> limit) {
             t[mode].bands[i] = b;
@@ -74,10 +74,9 @@ const ModeDynamics& dynamicsOf (Mode mode)
         band (1, 0, { 260, 1.3 }, { 5, 2.5f, 6 });
         band (2, 0, { 720, 2.2 }, { 5, 4, 3 });
         t[2].bandsFrom = 18.0; // звон, а не сам удар
-        band (3, 0, { 7200, 1.1, 0.7, 48, 0, true }, {});
-        band (4, 0, { 360, 1.1 }, { 4, 4, 4 });
-        band (5, 0, { 4300, 1.8, 2, 75, 0, true, 0.5f, 1.2f }, {});
-        band (5, 1, { 8500, 1.1, 1, 100, 0, true, 0.5f, 1.2f }, {});
+        band (3, 0, { 360, 1.1 }, { 4, 4, 4 });
+        band (4, 0, { 4300, 1.8, 1.5, 65, 0, true, 0.5f, 1.2f }, {});
+        band (4, 1, { 8000, 1.1, 0.8, 75, 0, true, 0.5f, 1.2f }, {});
         return t;
     }();
     return table[static_cast<size_t> (mode)];
@@ -379,7 +378,7 @@ void Dynamics::update (const Settings& settings, int lookahead, int controlStep)
     const auto [attackShift, tailShift, clickShift] = shifts (settings);
     const float attackDb = attackShift.db;
     float tailDb = tailShift.db;
-    topOnly = mode == Mode::hiHat;
+    topOnly = mode == Mode::cymbals;
     if (topOnly && dense)
         tailDb = std::min (tailDb, 3.0f);
     transient.set (d.zones, attackDb, tailDb, clickShift.db, lookahead, restart);
@@ -389,12 +388,10 @@ void Dynamics::update (const Settings& settings, int lookahead, int controlStep)
     else if (mode == Mode::toms)
         tomBalance.update (settings, attackDb, restart);
 
-    // динамический EQ; у хэта и оверхедов предел задают Softness и Smooth
+    // динамический EQ; у тарелок предел задаёт Smooth
     std::array<float, 2> limits { d.bandLimit[0][character], d.bandLimit[1][character] };
-    if (mode == Mode::hiHat)
-        limits[0] = Range3 { 0, 4, 10 }.at (knob (1));
-    else if (mode == Mode::overheads)
-        limits = { Range3 { 0, 4, 9 }.at (knob (1)), Range3 { 0, 3, 8 }.at (knob (1)) };
+    if (mode == Mode::cymbals)
+        limits.fill (Range3 { 0, 3.5f, 9 }.at (knob (1)));
     // пока звон рабочего не найден, работает широкая полоса на обычном для него месте
     const auto& rings = snareRing.found();
     const bool ringing = mode == Mode::snare && (rings[0] > 0.0f || rings[1] > 0.0f);
@@ -404,14 +401,13 @@ void Dynamics::update (const Settings& settings, int lookahead, int controlStep)
     for (auto& limit : limits)
         limit = law::eq.apply (limit, amount, 0.0f, maxEqDb);
 
-    // вместе не глубже: Softness с атакой верха - 14 дБ, две полосы оверхедов - 18 дБ
-    if (mode == Mode::hiHat)
-        limits[0] = std::min (limits[0], std::max (0.0f, 14.0f + attackDb));
-    else if (mode == Mode::overheads && limits[0] + limits[1] > 18.0f)
+    // обе полосы вместе с атакой верха - не глубже 18 дБ
+    if (mode == Mode::cymbals)
     {
-        const float scale = 18.0f / (limits[0] + limits[1]);
-        limits[0] *= scale;
-        limits[1] *= scale;
+        const float total = limits[0] + limits[1], most = std::max (0.0f, 18.0f + attackDb);
+        if (total > most)
+            for (auto& limit : limits)
+                limit *= most / total;
     }
     for (size_t i = 0; i < bands.size(); ++i)
     {
@@ -503,7 +499,7 @@ void Dynamics::process (const float* key, float* frame, int channels, float keyG
     else if (mode == Mode::snare)
         snareRing.process (track.data(), keyGain, channels, onset);
 
-    // у хэта сначала смягчается верх атаки, у остальных полоса слушает нетронутый сигнал
+    // у тарелок сначала смягчается верх атаки, у остальных полоса слушает нетронутый сигнал
     if (topOnly)
         for (int c = 0; c < channels; ++c)
             frame[c] += (transient.attack - 1.0f) * topSplit.process (static_cast<size_t> (c), frame[c]);

@@ -23,14 +23,13 @@ const std::vector<ModeInfo>& modes()
     static const std::vector<ModeInfo> list {
         { "Kick", { { "Depth" }, { "Punch" }, { "Click" }, { "Tight" } } },
         { "Snare", { { "Body" }, { "Attack" }, { "Crack" }, { "Space" }, { "Sustain" } } },
-        { "Hi-Hat", { { "Body" }, { "Softness" }, { "Wash" }, { "Air" } } },
         { "Toms", { { "Depth" }, { "Attack" }, { "Sustain" }, { "Tight" } } },
-        { "Overheads", { { "Body" }, { "Smooth" }, { "Air" }, { "Width" } } },
+        { "Cymbals", { { "Body" }, { "Smooth" }, { "Wash" }, { "Air" }, { "Width" } } },
     };
     return list;
 }
 
-// "Hi-Hat Softness" -> "hi_hat_softness"
+// "Kick Adaptive EQ" -> "kick_adaptive_eq"
 juce::ParameterID makeId (const juce::String& name)
 {
     return { name.toLowerCase().replaceCharacters (" -", "__"), 1 };
@@ -170,9 +169,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     return layout;
 }
 
-std::array<ModeValues, 6> modeValues (const juce::AudioProcessorValueTreeState& state)
+std::array<ModeValues, 5> modeValues (const juce::AudioProcessorValueTreeState& state)
 {
-    std::array<ModeValues, 6> result;
+    std::array<ModeValues, 5> result;
 
     for (size_t i = 0; i < modes().size(); ++i)
     {

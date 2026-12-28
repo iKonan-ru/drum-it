@@ -10,7 +10,7 @@
 namespace
 {
 constexpr auto help = R"(drumit-render <режим> <вход.wav> <выход.wav> [ключи]
-  режимы: kick snare hihat toms overheads
+  режимы: kick snare toms cymbals
   --amount 50            Amount, %
   --macros 50,50,50,50   ручки режима по порядку, %
   --character 0          характер: 0, 1 или 2 (без ключа - как у нового плагина)
@@ -41,7 +41,7 @@ int main (int argc, char** argv)
     for (int i = 1; i < argc; ++i)
         texts.add (juce::String::fromUTF8 (argv[i]));
     const juce::ArgumentList args ({}, texts);
-    const juce::StringArray modes { "none", "kick", "snare", "hihat", "toms", "overheads" };
+    const juce::StringArray modes { "none", "kick", "snare", "toms", "cymbals" };
 
     Settings settings;
     const int mode = argc < 4 ? 0 : modes.indexOf (args[0].text);

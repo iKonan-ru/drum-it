@@ -20,7 +20,7 @@ public:
     };
 
     // changed - нужен пересчёт: вызвать render() в потоке интерфейса
-    Samples (Engine&, const std::array<ModeValues, 6>&, std::function<void()> changed);
+    Samples (Engine&, const std::array<ModeValues, 5>&, std::function<void()> changed);
 
     void prepare (double sampleRate);
     void render();
@@ -57,7 +57,7 @@ private:
     const Place& place (int mode, int index) const { return places[static_cast<size_t> (mode - 1)][static_cast<size_t> (index)]; }
 
     Engine& engine;
-    const std::array<ModeValues, 6>& values;
+    const std::array<ModeValues, 5>& values;
     std::function<void()> changed;
     juce::CriticalSection lock;
     std::array<std::array<Place, LayerSettings::slots>, 2> places;

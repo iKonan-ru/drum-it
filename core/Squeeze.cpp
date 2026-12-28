@@ -18,13 +18,12 @@ using Bands = std::array<Limits, 3>;
 // уровни - по отдельным дорожкам барабанов, пределы - при полной глубине
 const Bands& limitsOf (Mode mode)
 {
-    static constexpr std::array<Bands, 6> table { {
+    static constexpr std::array<Bands, 5> table { {
         {},
         { { { -26, 6, 9 }, { -36, 9, 12 }, { -46, 10, 12 } } },   // Kick
         { { { -46, 3, 8 }, { -30, 12, 12 }, { -38, 14, 12 } } },  // Snare
-        { { { -65, 0, 0 }, { -38, 7, 12 }, { -28, 14, 14 } } },   // Hi-Hat
         { { { -32, 0, 9 }, { -32, 10, 4 }, { -48, 9, 12 } } },   // Toms: сильнее прижатая середина съедает тело
-        { { { -40, 5, 9 }, { -28, 13, 14 }, { -26, 15, 14 } } },  // Overheads
+        { { { -60, 1, 3 }, { -36, 8, 12 }, { -27, 14, 14 } } },   // Cymbals
     } };
     return table[static_cast<size_t> (mode)];
 }

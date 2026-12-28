@@ -49,6 +49,6 @@ struct ModeValues
 };
 
 // по номеру drumit::Mode; для Mode::none - пусто
-std::array<ModeValues, 6> modeValues (const juce::AudioProcessorValueTreeState&);
+std::array<ModeValues, 5> modeValues (const juce::AudioProcessorValueTreeState&);
 
 } // namespace drumit

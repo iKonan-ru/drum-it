@@ -11,16 +11,15 @@ constexpr float dialY = 318.0f;
 // подсказки ручек, порядок - как в Parameters.cpp
 const char* hintOf (int mode, int macro)
 {
-    static const std::array<std::array<const char*, 5>, 5> list { {
+    static const std::array<std::array<const char*, 5>, 4> list { {
         { "Глубина и вес низа. Длину удара не меняет.", "Сила первых 22 мс удара.", "Щелчок колотушки. Не зависит от Punch.",
           "Собранность: больше - короче хвост." },
         { "Плотность тела рабочего.", "Сила начала удара.", "Звонкость и читаемость.", "Короткая искусственная комната.",
           "Длина собственного хвоста барабана." },
-        { "Плотность железа, нижняя середина.", "Смягчает удар палочки и резкие всплески верха.", "Шорох тарелок после удара.",
-          "Воздух на самом верху." },
         { "Поддержка тела альтов и обертонов напольных.", "Палочка: первые 24 мс.", "Длина тела удара.",
           "Убирает поздний гул напольных." },
-        { "Плотность тарелок.", "Сдерживает резкие крэши.", "Блеск на верхах.", "Ширина стерео, центр не меняется." },
+        { "Плотность тарелок, нижняя середина.", "Смягчает удар палочки и резкие крэши.", "Шорох тарелок после удара.",
+          "Воздух на самом верху.", "Ширина стерео, центр не меняется. На моно не действует." },
     } };
     return list[static_cast<size_t> (mode - 1)][static_cast<size_t> (macro)];
 }
@@ -288,12 +287,21 @@ void Content::addMode()
         switchAt ("Adaptive EQ", "Находит ноту бочки и ставит под неё Depth и подавление гула.");
     else if (kind == Mode::toms)
         switchAt ("Auto Balance", "По каждому удару поддерживает тело или обертон тома и убирает долгий гул.");
-    else if (kind == Mode::snare)
+    else
     {
-        labels.push_back ({ "Sustain", 746, 108, 18 });
-        const auto name = modeId (mode, "Sustain");
-        watch (add<Fader> ({ 794, 87, 78, 30 }, parameter (name), "Sustain", ru (hintOf (mode, 4))), 4);
-        watch (addNumber (name, "Sustain", ru (hintOf (mode, 4)), 903, 108, 16, 56), 4);
+        // пятая ручка - ползунком
+        const auto fifth = names[4], name = modeId (mode, fifth), text = ru (hintOf (mode, 4));
+        labels.push_back ({ fifth, 746, 108, 18 });
+        auto& fader = add<Fader> ({ 794, 87, 78, 30 }, parameter (name), fifth, text);
+        auto& number = addNumber (name, fifth, text, 903, 108, 16, 56);
+        watch (fader, 4);
+        watch (number, 4);
+        if (kind == Mode::cymbals && processor.getTotalNumInputChannels() == 1)
+            for (juce::Component* control : { static_cast<juce::Component*> (&fader), static_cast<juce::Component*> (&number) })
+            {
+                control->setEnabled (false);
+                control->setAlpha (0.42f);
+            }
     }
 
     // пять крупных ручек

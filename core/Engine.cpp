@@ -22,8 +22,7 @@ int lookahead (Mode mode, double sampleRate)
         case Mode::kick:
         case Mode::snare:
             return static_cast<int> (std::ceil (sampleRate * detectorSeconds));
-        case Mode::hiHat:
-        case Mode::overheads:
+        case Mode::cymbals:
             return static_cast<int> (sampleRate * attackSeconds);
         case Mode::toms:
             // вместе с одной нелинейностью - те же 1 мс
