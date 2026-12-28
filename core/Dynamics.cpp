@@ -29,7 +29,7 @@ float smooth (double x)
 }
 
 // пределы раздела 4
-constexpr float maxAttackDb = 12.0f, minAttackDb = -18.0f, maxTailDb = 12.0f, minTailDb = -24.0f, maxEqDb = 15.0f;
+constexpr float maxAttackDb = 12.0f, minAttackDb = -18.0f, maxTailDb = 12.0f, minTailDb = -24.0f, maxClickDb = 15.0f, maxEqDb = 15.0f;
 
 struct ModeDynamics
 {
@@ -37,6 +37,9 @@ struct ModeDynamics
     Range3 attack {}, tail {};
     Transient::Zones zones {};
     std::array<float, 3> attackCharacter {}, tailCharacter {};
+    int clickMacro = -1; // щелчок в начале удара, пока только Kick и Snare
+    Range3 click {};
+    std::array<float, 3> clickCharacter {};
     std::array<Compressor::Setup, 3> main {}; // по характерам; предел 0 - компрессора нет
     std::array<float, 3> saturation {};       // доля по характерам
     std::array<DynamicBand::Setup, 2> bands {};
@@ -50,20 +53,22 @@ const ModeDynamics& dynamicsOf (Mode mode)
         std::array<ModeDynamics, 9> t {};
         const auto all = [] (Compressor::Setup s) { return std::array { s, s, s }; };
 
-        // Punch, Tight
-        t[1] = { 1, 3, { -4, 3, 9 }, { 5, -3, -14 }, { 22, 65, 160, 400 }, { 0, 0, 2.5f }, { 0, 3, 1 },
+        // Punch, Tight, Click
+        t[1] = { 1, 3, { -4, 2, 9 }, { 5, -9, -14 }, { 22, 65, 160, 400, 10 }, { 0, 0, 2.5f }, { 0, 3, 1 },
+                 2, { -4, 8, 12 }, { 0, -4, 2.5f },
                  { { { -18, 4, 22, 85, 0, 5 }, { -18, 4, 28, 110, 0, 5 }, { -18, 6, 26, 70, 0, 8 } } }, { 0.2f, 0.35f, 0.5f } };
-        // Attack, Sustain
-        t[2] = { 1, 4, { -4, 2.5f, 8 }, { -12, 0, 9 }, { 18, 18, 50, 250 }, { 0, 0, 1 }, { -5, 0, 3.5f },
+        // Attack, Sustain; Attack ведёт и щелчок
+        t[2] = { 1, 4, { -4, 1, 8 }, { -12, 2, 9 }, { 18, 18, 50, 250, 10 }, { 0, 0, 1 }, { -5, 0, 3.5f },
+                 1, { -4, 7, 12 }, { 0, 0, 1 },
                  { { { -18, 3, 13, 80, 0, 4 }, { -18, 4, 16, 105, 0, 5 }, { -18, 5, 20, 140, 0, 7 } } }, { 0.15f, 0.22f, 0.4f } };
         // Softness, Wash
         t[3] = { 1, 2, { 0, -2.5f, -8 }, { -8, 0, 8 }, { 9, 20, 35, 105 }, {}, {}, {} };
         // Attack, Sustain
-        t[4] = { 1, 2, { -4, 3, 9 }, { -9, 1, 8 }, { 24, 45, 70, 180 }, {}, {},
+        t[4] = { 1, 2, { -4, 3, 9 }, { -9, 1, 8 }, { 24, 45, 70, 180 }, {}, {}, -1, {}, {},
                  all ({ -18, 4, 24, 115, 65, 5 }) };
         // Size
         t[6] = { -1, 1, {}, { -10, 0, 8 }, { 0, 85, 130, 380 }, {}, {}, {} };
-        t[7] = { 1, -1, { -8, 1, 8 }, {}, { 14, 0, 0, 0 }, {}, {}, all ({ -18, 3, 13, 70, 0, 4 }), { 0.15f, 0.15f, 0.15f } };
+        t[7] = { 1, -1, { -8, 1, 8 }, {}, { 14, 0, 0, 0 }, {}, {}, -1, {}, {}, all ({ -18, 3, 13, 70, 0, 4 }), { 0.15f, 0.15f, 0.15f } };
         // порог ниже, чем у отдельных барабанов: микс между ударами намного тише самих ударов
         // Punch
         t[8] = { 1, -1, { -7, 1, 8 }, {}, { 22, 0, 0, 0 }, {}, {}, {}, {} };
@@ -164,6 +169,7 @@ void Transient::prepare (double sampleRate)
     rate = sampleRate;
     attackDb.prepare (sampleRate);
     tailDb.prepare (sampleRate);
+    clickDb.prepare (sampleRate);
     reset();
 }
 
@@ -171,11 +177,11 @@ void Transient::reset()
 {
     idle = true;
     wait = -1;
-    attack = tail = 1.0f;
-    fromAttack = fromTail = lastAttack = lastTail = 0.0f;
+    attack = tail = click = 1.0f;
+    fromAttack = fromTail = fromClick = lastAttack = lastTail = lastClick = 0.0f;
 }
 
-void Transient::set (const Zones& newZones, float newAttack, float newTail, int lookahead, bool snap)
+void Transient::set (const Zones& newZones, float newAttack, float newTail, float newClick, int lookahead, bool snap)
 {
     zones = newZones;
     // подход к атаке занимает 2 мс или всё опережение, если оно меньше
@@ -186,6 +192,7 @@ void Transient::set (const Zones& newZones, float newAttack, float newTail, int 
     before = 1000.0 * (lead - hold) / rate;
     snap ? attackDb.snap (newAttack) : attackDb.set (newAttack);
     snap ? tailDb.snap (newTail) : tailDb.set (newTail);
+    snap ? clickDb.snap (newClick) : clickDb.set (newClick);
 }
 
 void Transient::next (bool onset)
@@ -195,11 +202,13 @@ void Transient::next (bool onset)
 
     const float a = attackDb.next();
     const float t = tailDb.next();
+    const float c = clickDb.next();
 
     if (wait >= 0 && wait-- == 0)
     {
         fromAttack = lastAttack;
         fromTail = lastTail;
+        fromClick = lastClick;
         since = 0;
         now = -before;
         idle = false;
@@ -209,9 +218,7 @@ void Transient::next (bool onset)
         return;
 
     // форма зон, 0...1
-    const float attackShape = zones.attackEnd <= 0.0
-                                  ? 0.0f
-                                  : 1.0f - smooth ((now - 0.6 * zones.attackEnd) / (0.4 * zones.attackEnd));
+    const auto start = [this] (double end) { return end <= 0.0 ? 0.0f : 1.0f - smooth ((now - 0.6 * end) / (0.4 * end)); };
     float tailShape = 0.0f;
     if (zones.tailFull > 0.0)
     {
@@ -220,18 +227,21 @@ void Transient::next (bool onset)
             tailShape *= 1.0f - smooth ((now - zones.tailEnd) / zones.tailEnd);
     }
 
-    lastAttack = a * attackShape;
+    lastAttack = a * start (zones.attackEnd);
     lastTail = t * tailShape;
+    lastClick = c * start (zones.clickEnd);
 
     if (since < approach)
     {
         const float x = smooth (static_cast<double> (++since) / approach);
         lastAttack = fromAttack + (lastAttack - fromAttack) * x;
         lastTail = fromTail + (lastTail - fromTail) * x;
+        lastClick = fromClick + (lastClick - fromClick) * x;
     }
 
     attack = toGain (lastAttack);
     tail = toGain (lastTail);
+    click = toGain (lastClick);
     now += 1000.0 / rate;
 }
 
@@ -351,6 +361,7 @@ void Dynamics::reset()
         band.reset();
     parallel.reset();
     topSplit.reset();
+    clickSplit.reset();
     parallelTop.reset();
     sinceHit = lastInterval = static_cast<int> (rate);
     dense = false;
@@ -370,9 +381,10 @@ void Dynamics::update (const Settings& settings, int lookahead, int controlStep)
                 band.restart();
         }
         mode = settings.mode;
-        // у бочки Punch поднимает удар, а щелчком выше 800 Гц занимается Click
+        // у бочки Punch поднимает удар, а верхом выше 800 Гц занимается Click
         mode == Mode::kick ? topSplit.set (Shape::highPass, rate, 800.0, 0.5, 0.0, 0)
                            : topSplit.set (Shape::highPass, rate, 3000.0, 0.7, 0.0, 0);
+        clickSplit.set (Shape::highPass, rate, 1500.0, 0.5, 0.0, 0);
         parallelTop.set (Shape::lowPass, rate, 14000.0, 0.7, 0.0, 0);
     }
     fresh = false;
@@ -382,14 +394,14 @@ void Dynamics::update (const Settings& settings, int lookahead, int controlStep)
     const float amount = settings.amount;
     const auto knob = [&] (int index) { return settings.macros[static_cast<size_t> (index)]; };
 
-    // атака и хвост
-    const auto [attackShift, tailShift] = shifts (settings);
+    // атака, хвост и щелчок
+    const auto [attackShift, tailShift, clickShift] = shifts (settings);
     const float attackDb = attackShift.db;
     float tailDb = tailShift.db;
     topOnly = mode == Mode::hiHat;
     if (topOnly && dense)
         tailDb = std::min (tailDb, 3.0f);
-    transient.set (d.zones, attackDb, tailDb, lookahead, restart);
+    transient.set (d.zones, attackDb, tailDb, clickShift.db, lookahead, restart);
 
     if (mode == Mode::kick)
         kickTone.update (settings.adaptiveEq, controlStep, restart);
@@ -444,7 +456,7 @@ void Dynamics::update (const Settings& settings, int lookahead, int controlStep)
     if (mode == Mode::drumBus)
     {
         // Glue задаёт предел, Punch - атаку
-        setup.limitDb = Range3 { 0, 3, 7 }.at (knob (0));
+        setup.limitDb = Range3 { 0, 1, 7 }.at (knob (0));
         setup.attackMs = Range3 { 8, 28, 45 }.at (knob (1));
         highest = 10.0f;
     }
@@ -462,7 +474,7 @@ void Dynamics::update (const Settings& settings, int lookahead, int controlStep)
     }
     else if (mode == Mode::drumBus)
     {
-        part = law::blend.apply (Range3 { 0, 0.2f, 0.6f }.at (knob (2)), amount, 0.0f, 0.9f);
+        part = law::blend.apply (Range3 { 0, 0.05f, 0.6f }.at (knob (2)), amount, 0.0f, 0.9f);
         // бочка ветвью почти не управляет: иначе хэт дышал бы вслед за ней
         parallel.set ({ -34, 5, 12, 90, 300, 18, 10 });
     }
@@ -470,12 +482,14 @@ void Dynamics::update (const Settings& settings, int lookahead, int controlStep)
 
     // многополосное сжатие ведёт сам Amount, а в комнате и на шине - ещё и ручка плотности
     const int densityMacro = mode == Mode::room ? 0 : mode == Mode::drumBus ? 2 : -1;
-    const float depth = densityMacro < 0 ? 0.5f : Range3 { 0, 0.45f, 0.8f }.at (knob (densityMacro));
+    // на шине до середины ручки - слабо: иначе хвосты поднимаются второй раз после каналов
+    const Range3 density { 0, mode == Mode::drumBus ? 0.15f : 0.45f, 0.8f };
+    const float depth = densityMacro < 0 ? 0.5f : density.at (knob (densityMacro));
     squeeze.set (mode, law::blend.apply (depth, amount, 0.0f, 1.0f), restart);
     restart ? share.snap (part) : share.set (part);
 }
 
-std::array<Dynamics::Shift, 2> Dynamics::shifts (const Settings& settings)
+std::array<Dynamics::Shift, 3> Dynamics::shifts (const Settings& settings)
 {
     const auto& d = dynamicsOf (settings.mode);
     const auto character = static_cast<size_t> (settings.character);
@@ -487,7 +501,9 @@ std::array<Dynamics::Shift, 2> Dynamics::shifts (const Settings& settings)
     return { Shift { d.attackMacro, db (d.attackMacro, d.attack, d.attackCharacter[character], minAttackDb, maxAttackDb),
                      0.0, d.zones.attackEnd },
              Shift { d.tailMacro, db (d.tailMacro, d.tail, d.tailCharacter[character], minTailDb, maxTailDb),
-                     d.zones.tailStart, 2.0 * d.zones.tailEnd } };
+                     d.zones.tailStart, 2.0 * d.zones.tailEnd },
+             Shift { d.clickMacro, db (d.clickMacro, d.click, d.clickCharacter[character], minAttackDb, maxClickDb),
+                     0.0, d.zones.clickEnd } };
 }
 
 float Dynamics::reduction() const
@@ -564,6 +580,10 @@ void Dynamics::process (const float* key, float* frame, int channels, float keyG
                 frame[c] += (transient.attack - 1.0f) * body;
             frame[c] *= transient.tail;
         }
+
+    if (dynamicsOf (mode).clickMacro >= 0)
+        for (int c = 0; c < channels; ++c)
+            frame[c] += (transient.click - 1.0f) * clickSplit.process (static_cast<size_t> (c), frame[c]);
 
     const float gain = main.process (frame, channels);
     for (int c = 0; c < channels; ++c)

@@ -232,8 +232,10 @@ void Engine::control (bool switching)
     // пока громкость дорожки не найдена, предел стоял бы не на своём месте
     peaks.set (limitsPeaks (settings.mode) && hitLevel.foundDb() != 0.0f ? std::min (settings.amount / 50.0f, 1.0f) : 0.0f, settings.highQuality);
 
-    // предел пиков поднимается вместе с атакой, иначе он съел бы прибавку удара
-    const float room = toGain (-0.75f * std::max (0.0f, Dynamics::shifts (settings)[0].db));
+    // предел пиков поднимается вместе с атакой, иначе он съел бы прибавку удара; на шине он на 6 дБ ниже:
+    // плотность установки - от среза пиков, а не от поднятых хвостов
+    const float lower = settings.mode == Mode::drumBus ? 6.0f : 0.0f;
+    const float room = toGain (lower - 0.75f * std::max (0.0f, Dynamics::shifts (settings)[0].db));
     fresh ? peakRoom.snap (room) : peakRoom.set (room);
 
     if (settings.mode == Mode::snare)

@@ -32,10 +32,10 @@ const ModeTone& toneOf (Mode mode)
 {
     static const std::array<ModeTone, 9> table { {
         {},
-        { 0, { { { 0, Shape::lowShelf, 70, 0.7, { -6, 2.5f, 9 }, { 0, 2, 0 } },
+        { 35, { { { 0, Shape::lowShelf, 70, 0.7, { -6, 2.5f, 9 }, { 0, 2, 0 } },
                  { 2, Shape::bell, 3800, 0.9, { -8, 2, 10 }, { 0, -4, 2.5f } } } } },
         { 0, { { { 0, Shape::bell, 190, 0.85, { -6, 2.5f, 9 }, { -1, 0, 2.5f } },
-                 { 2, Shape::bell, 3200, 1.0, { -6, 2, 9 } } } } },
+                 { 2, Shape::bell, 3200, 1.0, { -6, 4, 9 } } } } },
         { 110, { { { 0, Shape::bell, 850, 0.7, { -5, 1, 7 } },
                    { 3, Shape::highShelf, 11000, 0.7, { -7, 1, 8 } } } } },
         { 0, { { { 0, Shape::bell, 115, 0.75, { -5, 1.5f, 8 } },

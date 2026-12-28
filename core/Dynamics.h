@@ -56,26 +56,27 @@ public:
     {
         double attackEnd = 0.0;                                 // мс
         double tailStart = 0.0, tailFull = 0.0, tailEnd = 0.0; // мс; подъём после конца спадает, ослабление держится
+        double clickEnd = 0.0;                                  // мс; щелчок - самое начало удара, только верх
     };
 
     void prepare (double sampleRate);
     void reset();
     // lookahead - на сколько отсчётов детектор опережает звук
-    void set (const Zones& zones, float attackDb, float tailDb, int lookahead, bool snap);
-    // усиление атаки и хвоста для текущего отсчёта
+    void set (const Zones& zones, float attackDb, float tailDb, float clickDb, int lookahead, bool snap);
+    // усиление атаки, хвоста и щелчка для текущего отсчёта
     void next (bool onset);
-    float attack = 1.0f, tail = 1.0f;
+    float attack = 1.0f, tail = 1.0f, click = 1.0f;
     // мс от начала удара в выходящем звуке; до первого удара - много
     double sinceHit() const { return idle ? 1.0e6 : now; }
 
 private:
     double rate = 0.0;
     Zones zones;
-    Ramp attackDb, tailDb;
+    Ramp attackDb, tailDb, clickDb;
     int wait = -1, hold = 0, approach = 1;
     double now = 0.0, before = 0.0; // мс от начала удара; сколько до него в момент подхода
     bool idle = true;          // ударов ещё не было
-    float fromAttack = 0.0f, fromTail = 0.0f, lastAttack = 0.0f, lastTail = 0.0f;
+    float fromAttack = 0.0f, fromTail = 0.0f, fromClick = 0.0f, lastAttack = 0.0f, lastTail = 0.0f, lastClick = 0.0f;
     int since = 0;
 };
 
@@ -125,14 +126,14 @@ public:
     // наибольшее подавление, дБ: многополосное сжатие, компрессор или, где его нет, приглушение резких частот
     float reduction() const;
 
-    // действующие атака и хвост: участок удара и усиление
+    // действующие атака, хвост и щелчок: участок удара и усиление
     struct Shift
     {
         int macro = -1;
         float db = 0.0f;
         double fromMs = 0.0, toMs = 0.0;
     };
-    static std::array<Shift, 2> shifts (const Settings& settings);
+    static std::array<Shift, 3> shifts (const Settings& settings);
     // доля сатурации 0...1
     static float saturation (const Settings& settings);
     KickTone kickTone;
@@ -151,7 +152,7 @@ private:
     TomBalance tomBalance;
     Squeeze squeeze;
     Compressor main, parallel;
-    Filter topSplit, parallelTop;
+    Filter topSplit, clickSplit, parallelTop;
     Ramp share;
     // хэт: атака действует только на верх, у бочки - только на низ; прибавка Wash ограничена на частых ударах
     bool topOnly = false;
