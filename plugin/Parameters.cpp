@@ -26,9 +26,6 @@ const std::vector<ModeInfo>& modes()
         { "Hi-Hat", { { "Body" }, { "Softness" }, { "Wash" }, { "Air" } } },
         { "Toms", { { "Depth" }, { "Attack" }, { "Sustain" }, { "Tight" } } },
         { "Overheads", { { "Body" }, { "Smooth" }, { "Air" }, { "Width" } } },
-        { "Room", { { "Crush" }, { "Size" }, { "Tone" }, { "Width" } } },
-        { "Percussion", { { "Body" }, { "Attack" }, { "Tone" }, { "Space", 0.0f } } },
-        { "Drum Bus", { { "Glue" }, { "Punch" }, { "Density" }, { "Color" } } },
     };
     return list;
 }
@@ -173,9 +170,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     return layout;
 }
 
-std::array<ModeValues, 9> modeValues (const juce::AudioProcessorValueTreeState& state)
+std::array<ModeValues, 6> modeValues (const juce::AudioProcessorValueTreeState& state)
 {
-    std::array<ModeValues, 9> result;
+    std::array<ModeValues, 6> result;
 
     for (size_t i = 0; i < modes().size(); ++i)
     {

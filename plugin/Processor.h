@@ -65,7 +65,7 @@ private:
     std::atomic<float>& bypass;
     std::atomic<float>& autoGain;
     std::atomic<float>& quality;
-    std::array<ModeValues, 9> values;
+    std::array<ModeValues, 6> values;
     Engine core;
     std::array<std::array<std::atomic<bool>, LayerSettings::slots>, 2> solos {};
 

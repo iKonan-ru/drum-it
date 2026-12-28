@@ -11,7 +11,7 @@ constexpr float dialY = 318.0f;
 // подсказки ручек, порядок - как в Parameters.cpp
 const char* hintOf (int mode, int macro)
 {
-    static const std::array<std::array<const char*, 5>, 8> list { {
+    static const std::array<std::array<const char*, 5>, 5> list { {
         { "Глубина и вес низа. Длину удара не меняет.", "Сила первых 22 мс удара.", "Щелчок колотушки. Не зависит от Punch.",
           "Собранность: больше - короче хвост." },
         { "Плотность тела рабочего.", "Сила начала удара.", "Звонкость и читаемость.", "Короткая искусственная комната.",
@@ -21,10 +21,6 @@ const char* hintOf (int mode, int macro)
         { "Поддержка тела альтов и обертонов напольных.", "Палочка: первые 24 мс.", "Длина тела удара.",
           "Убирает поздний гул напольных." },
         { "Плотность тарелок.", "Сдерживает резкие крэши.", "Блеск на верхах.", "Ширина стерео, центр не меняется." },
-        { "Сжатие комнаты: по полосам и подмесом.", "Слышимая длина комнаты.", "Темнее или ярче.", "Ширина комнаты." },
-        { "Тело ручных барабанов.", "Насколько выделяется каждый удар.", "Яркость шейкера и бубна.", "Короткая комната." },
-        { "Склейка: предел общей компрессии.", "Начало каждого удара: мягче или сильнее.",
-          "Плотность: сжатие по полосам и подмес сжатой ветви.", "Насыщение, тепло." },
     } };
     return list[static_cast<size_t> (mode - 1)][static_cast<size_t> (macro)];
 }
@@ -141,7 +137,7 @@ Button& Content::addToggle (const juce::String& name, juce::Rectangle<int> bound
     return button;
 }
 
-// ручка, число и точка одного параметра подсвечивают один участок графика
+// ручка, число и точка одного параметра подсвечивают одну точку графика
 void Content::watch (Control& control, int macro)
 {
     control.onHover = [this, macro] (bool over) {
@@ -258,7 +254,7 @@ void Content::addMode()
 
     auto& graphButton = add<Button> ({ 690, 12, 38, 38 }, "Graphs", Button::icon (Icon::graph, 22));
     graphButton.setToggleState (shownPanel() == Panel::graphs, juce::dontSendNotification);
-    graphButton.setTooltip (ru ("Graphs\nПоследний удар до и после, спектр и кривая тона."));
+    graphButton.setTooltip (ru ("Graphs\nСпектр до и после обработки и кривая тона."));
     graphButton.onClick = [this] { toggle (Panel::graphs); };
 
     const auto icon = static_cast<Icon> (mode - 1);
@@ -553,7 +549,7 @@ void Content::addPicker()
     {
         const auto name = names[i];
         const auto icon = static_cast<Icon> (i);
-        add<Button> ({ 150 + i % 4 * 170, 260 + i / 4 * 108, 150, 84 }, name,
+        add<Button> ({ 490 - 85 * names.size() + 170 * i, 300, 150, 84 }, name,
                      [icon, name] (juce::Graphics& g, juce::Rectangle<float>, bool, bool over) {
                          const auto tint = over ? colour::gold : colour::ink;
                          drawIcon (g, icon, { 55, 4, 40, 40 }, tint);
@@ -567,8 +563,8 @@ void Content::addPicker()
 
 void Content::openModes()
 {
-    open (std::make_unique<Overlay> (juce::Rectangle<int> (28, 136, 230, 366), [this] { closeMenu(); }));
     const auto names = modeNames();
+    open (std::make_unique<Overlay> (juce::Rectangle<int> (28, 136, 230, 14 + 44 * names.size()), [this] { closeMenu(); }));
     for (int i = 0; i < names.size(); ++i)
     {
         const auto name = names[i];
@@ -1037,12 +1033,12 @@ Editor::Editor (Processor& p) : juce::AudioProcessorEditor (p), options (setting
     setOpaque (true);
     const float start = juce::jlimit (0.75f, 2.0f, static_cast<float> (options.getDoubleValue ("scale", 1.0)));
 
-    // до панели Layer хранилось только "графики открыты"
-    const int open = options.getIntValue ("panel", options.getBoolValue ("graphs", true) ? 1 : 0);
+    // прежние "graphs" и "panel" не читаются: в них открытая панель записывалась сама, без выбора пользователя
+    const int open = options.getIntValue ("openPanel", 0);
     content = std::make_unique<Content> (
         p, static_cast<Panel> (juce::jlimit (0, 2, open)),
         [this] (Panel panel) {
-            options.setValue ("panel", static_cast<int> (panel));
+            options.setValue ("openPanel", static_cast<int> (panel));
             if (content != nullptr && content->getHeight() != shownHeight)
                 fit (scale());
         },

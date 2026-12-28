@@ -14,7 +14,7 @@ inline const juce::Colour ink { 0xfff7ecdb }, gold { 0xffffdb98 }, dim { 0xffb9a
 enum class Weight { light, regular, bold };
 
 // режимы идут в порядке drumit::Mode без None
-enum class Icon { kick, snare, hiHat, toms, overheads, room, percussion, drumBus, link, power, down, graph,
+enum class Icon { kick, snare, hiHat, toms, overheads, link, power, down, graph,
                   up, play, align, polarity, mute, solo, remove, plus, undo,
                   previous, next, save, rename };
 

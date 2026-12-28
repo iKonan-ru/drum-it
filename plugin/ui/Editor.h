@@ -35,8 +35,8 @@ public:
              std::function<float()> scale);
     ~Content() override;
 
-    // панель, которую можно показать в этом режиме: до выбора режима - никакой, вместо Layer - графики
-    Panel shownPanel() const { return mode == 0 ? Panel::none : panel == Panel::layers && ! hasLayers (mode) ? Panel::graphs : panel; }
+    // панель, которую можно показать в этом режиме: до выбора режима - никакой, Layer - только у Kick и Snare
+    Panel shownPanel() const { return mode == 0 || (panel == Panel::layers && ! hasLayers (mode)) ? Panel::none : panel; }
     int wantedHeight() const { return 640 + (shownPanel() == Panel::graphs ? 196 : shownPanel() == Panel::layers ? LayerPanel::height : 0); }
 
     void update (float seconds);

@@ -89,7 +89,7 @@ public:
     {
         float thresholdDb = -18.0f, ratio = 2.0f;
         double attackMs = 20.0, releaseMs = 100.0, keyCutHz = 0.0;
-        float limitDb = 0.0f, makeupDb = 0.0f;
+        float limitDb = 0.0f;
     };
 
     void prepare (double sampleRate);
@@ -106,8 +106,8 @@ private:
     Setup setup;
     Filter keyCut;
     std::array<float, 2> power {};
-    float powerStep = 0.0f, rise = 0.0f, fall = 0.0f, averageStep = 0.0f;
-    float gainDb = 0.0f, average = 0.0f, meanPower = 0.0f, thresholdDb = -18.0f;
+    float powerStep = 0.0f, rise = 0.0f, fall = 0.0f;
+    float gainDb = 0.0f, meanPower = 0.0f, thresholdDb = -18.0f;
     bool active = false, started = false;
 };
 
@@ -151,9 +151,8 @@ private:
     double bandsFrom = 0.0;           // мс от начала удара
     TomBalance tomBalance;
     Squeeze squeeze;
-    Compressor main, parallel;
-    Filter topSplit, clickSplit, parallelTop;
-    Ramp share;
+    Compressor main;
+    Filter topSplit, clickSplit;
     // хэт: атака действует только на верх, у бочки - только на низ; прибавка Wash ограничена на частых ударах
     bool topOnly = false;
     int sinceHit = 0, lastInterval = 0;

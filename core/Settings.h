@@ -6,7 +6,7 @@ namespace drumit
 {
 
 // порядок хранится в проектах DAW: новые режимы - только в конец
-enum class Mode { none, kick, snare, hiHat, toms, overheads, room, percussion, drumBus };
+enum class Mode { none, kick, snare, hiHat, toms, overheads };
 
 // сэмплы Kick и Snare
 struct LayerSettings

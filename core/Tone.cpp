@@ -30,7 +30,7 @@ struct ModeTone
 // номера ручек - как в таблицах ТЗ и в списке параметров
 const ModeTone& toneOf (Mode mode)
 {
-    static const std::array<ModeTone, 9> table { {
+    static const std::array<ModeTone, 6> table { {
         {},
         { 35, { { { 0, Shape::lowShelf, 70, 0.7, { -6, 2.5f, 9 }, { 0, 2, 0 } },
                  { 2, Shape::bell, 3800, 0.9, { -8, 2, 10 }, { 0, -4, 2.5f } } } } },
@@ -42,10 +42,6 @@ const ModeTone& toneOf (Mode mode)
                  { 1, Shape::bell, 3600, 0.9, { -4, 3, 7 } } } } },
         { 90, { { { 0, Shape::bell, 650, 0.7, { -6, 1, 7 } },
                   { 2, Shape::highShelf, 11500, 0.7, { -7, 1, 8 } } } }, 3, { -9, 0, 6 } },
-        { 55, { { { 2, Shape::highShelf, 4500, 0.7, { -10, -1, 7 } } } }, 3, { -9, 0, 6 } },
-        { 35, { { { 0, Shape::bell, 340, 0.7, { -6, 1, 7 } },
-                  { 2, Shape::highShelf, 5500, 0.7, { -8, 0.5f, 8 } } } } },
-        {},
     } };
     return table[static_cast<size_t> (mode)];
 }

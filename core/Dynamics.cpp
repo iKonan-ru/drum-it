@@ -49,8 +49,8 @@ struct ModeDynamics
 
 const ModeDynamics& dynamicsOf (Mode mode)
 {
-    static const std::array<ModeDynamics, 9> table = [] {
-        std::array<ModeDynamics, 9> t {};
+    static const std::array<ModeDynamics, 6> table = [] {
+        std::array<ModeDynamics, 6> t {};
         const auto all = [] (Compressor::Setup s) { return std::array { s, s, s }; };
 
         // Punch, Tight, Click
@@ -66,13 +66,6 @@ const ModeDynamics& dynamicsOf (Mode mode)
         // Attack, Sustain; Attack ведёт и щелчок палочки
         t[4] = { 1, 2, { -4, 1, 9 }, { -9, 1, 8 }, { 24, 45, 70, 180, 10 }, {}, {}, 1, { -4, 7, 12 }, {},
                  all ({ -18, 4, 24, 115, 65, 5 }) };
-        // Size
-        t[6] = { -1, 1, {}, { -10, 0, 8 }, { 0, 85, 130, 380 }, {}, {}, {} };
-        t[7] = { 1, -1, { -8, 1, 8 }, {}, { 14, 0, 0, 0 }, {}, {}, -1, {}, {}, all ({ -18, 3, 13, 70, 0, 4 }), { 0.15f, 0.15f, 0.15f } };
-        // порог ниже, чем у отдельных барабанов: микс между ударами намного тише самих ударов
-        // Punch
-        t[8] = { 1, -1, { -7, 1, 8 }, {}, { 22, 0, 0, 0 }, {}, {}, {}, {} };
-        t[8].main = all ({ -26, 4, 28, 105, 85, 0 });
 
         const auto band = [&] (size_t mode, size_t i, DynamicBand::Setup b, std::array<float, 3> limit) {
             t[mode].bands[i] = b;
@@ -85,8 +78,6 @@ const ModeDynamics& dynamicsOf (Mode mode)
         band (4, 0, { 360, 1.1 }, { 4, 4, 4 });
         band (5, 0, { 4300, 1.8, 2, 75, 0, true, 0.5f, 1.2f }, {});
         band (5, 1, { 8500, 1.1, 1, 100, 0, true, 0.5f, 1.2f }, {});
-        band (6, 0, { 6800, 1.2, 5, 90, 0, true }, { 3, 3, 3 });
-        band (7, 0, { 3100, 1.2, 1.5, 65 }, { 3, 3, 3 });
         return t;
     }();
     return table[static_cast<size_t> (mode)];
@@ -251,7 +242,6 @@ void Compressor::prepare (double sampleRate)
 {
     rate = sampleRate;
     powerStep = onePole (10.0, sampleRate);
-    averageStep = onePole (1000.0, sampleRate);
     started = false;
     reset();
 }
@@ -271,7 +261,6 @@ void Compressor::set (const Setup& newSetup)
     {
         thresholdDb = newSetup.thresholdDb;
         meanPower = std::pow (10.0f, thresholdDb / 10.0f);
-        average = 0.0f;
         started = true;
     }
     if (setup.keyCutHz != newSetup.keyCutHz && newSetup.keyCutHz > 0.0)
@@ -290,9 +279,8 @@ void Compressor::adapt (int samples)
     const auto step = static_cast<float> (samples / rate);
     meanPower += (std::max (power[0], power[1]) - meanPower) * std::min (1.0f, step / 3.0f);
 
-    // порог основного компрессора держится у среднего уровня, параллельного - на 6 дБ ниже
-    const float below = -18.0f - setup.thresholdDb;
-    const float wanted = std::clamp (powerToDb (meanPower) - below, setup.thresholdDb - 3.0f, setup.thresholdDb + 3.0f);
+    // порог держится у среднего уровня
+    const float wanted = std::clamp (powerToDb (meanPower), setup.thresholdDb - 3.0f, setup.thresholdDb + 3.0f);
     thresholdDb += std::clamp (wanted - thresholdDb, -step, step);
 }
 
@@ -323,10 +311,8 @@ float Compressor::process (const float* frame, int channels)
     gainDb += (wanted - gainDb) * (wanted > gainDb ? rise : fall);
     if (wanted <= 0.0f && gainDb < 1.0e-4f)
         gainDb = 0.0f;
-    if (active)
-        average += (gainDb - average) * averageStep;
 
-    return toGain (std::min (average, setup.makeupDb) - gainDb);
+    return toGain (-gainDb);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -343,8 +329,6 @@ void Dynamics::prepare (double sampleRate)
     main.prepare (sampleRate);
     for (auto& band : bands)
         band.prepare (sampleRate);
-    parallel.prepare (sampleRate);
-    share.prepare (sampleRate);
     reset();
 }
 
@@ -359,10 +343,8 @@ void Dynamics::reset()
     main.reset();
     for (auto& band : bands)
         band.reset();
-    parallel.reset();
     topSplit.reset();
     clickSplit.reset();
-    parallelTop.reset();
     sinceHit = lastInterval = static_cast<int> (rate);
     dense = false;
     fresh = true;
@@ -385,7 +367,6 @@ void Dynamics::update (const Settings& settings, int lookahead, int controlStep)
         mode == Mode::kick ? topSplit.set (Shape::highPass, rate, 800.0, 0.5, 0.0, 0)
                            : topSplit.set (Shape::highPass, rate, 3000.0, 0.7, 0.0, 0);
         clickSplit.set (Shape::highPass, rate, 1500.0, 0.5, 0.0, 0);
-        parallelTop.set (Shape::lowPass, rate, 14000.0, 0.7, 0.0, 0);
     }
     fresh = false;
 
@@ -452,41 +433,13 @@ void Dynamics::update (const Settings& settings, int lookahead, int controlStep)
 
     // основной компрессор: от Amount зависит предел подавления
     auto setup = d.main[character];
-    float highest = setup.limitDb * law::compression.k[4];
-    if (mode == Mode::drumBus)
-    {
-        // Glue задаёт предел, Punch - атаку
-        setup.limitDb = Range3 { 0, 1, 7 }.at (knob (0));
-        setup.attackMs = Range3 { 8, 28, 45 }.at (knob (1));
-        highest = 10.0f;
-    }
+    const float highest = setup.limitDb * law::compression.k[4];
     setup.limitDb = law::compression.apply (setup.limitDb, amount, 0.0f, highest);
     main.set (setup);
     main.adapt (controlStep);
 
-    // параллельная ветвь: от Amount зависит только доля
-    float part = 0.0f;
-    if (mode == Mode::room)
-    {
-        part = law::blend.apply (Range3 { 0, 0.35f, 0.8f }.at (knob (0)), amount, 0.0f, 1.0f);
-        // отпускает быстро, чтобы хвост комнаты поднимался между ударами
-        parallel.set ({ -34, 6, 8, 60, 90, 18, 12 });
-    }
-    else if (mode == Mode::drumBus)
-    {
-        part = law::blend.apply (Range3 { 0, 0.05f, 0.6f }.at (knob (2)), amount, 0.0f, 0.9f);
-        // бочка ветвью почти не управляет: иначе хэт дышал бы вслед за ней
-        parallel.set ({ -34, 5, 12, 90, 300, 18, 10 });
-    }
-    parallel.adapt (controlStep);
-
-    // многополосное сжатие ведёт сам Amount, а в комнате и на шине - ещё и ручка плотности
-    const int densityMacro = mode == Mode::room ? 0 : mode == Mode::drumBus ? 2 : -1;
-    // на шине до середины ручки - слабо: иначе хвосты поднимаются второй раз после каналов
-    const Range3 density { 0, mode == Mode::drumBus ? 0.15f : 0.45f, 0.8f };
-    const float depth = densityMacro < 0 ? 0.5f : density.at (knob (densityMacro));
-    squeeze.set (mode, law::blend.apply (depth, amount, 0.0f, 1.0f), restart);
-    restart ? share.snap (part) : share.set (part);
+    // многополосное сжатие ведёт сам Amount
+    squeeze.set (mode, law::blend.apply (0.5f, amount, 0.0f, 1.0f), restart);
 }
 
 std::array<Dynamics::Shift, 3> Dynamics::shifts (const Settings& settings)
@@ -508,16 +461,13 @@ std::array<Dynamics::Shift, 3> Dynamics::shifts (const Settings& settings)
 
 float Dynamics::reduction() const
 {
-    const bool compressor = mode == Mode::drumBus || dynamicsOf (mode).main[0].limitDb > 0.0f;
+    const bool compressor = dynamicsOf (mode).main[0].limitDb > 0.0f;
     return std::max (squeeze.reduction(), compressor ? main.reduction() : std::max (bands[0].reduction(), bands[1].reduction()));
 }
 
 float Dynamics::saturation (const Settings& settings)
 {
-    // у Drum Bus долю задаёт ручка Color
-    const float part = settings.mode == Mode::drumBus
-                           ? Range3 { 0, 0.25f, 0.8f }.at (settings.macros[3])
-                           : dynamicsOf (settings.mode).saturation[static_cast<size_t> (settings.character)];
+    const float part = dynamicsOf (settings.mode).saturation[static_cast<size_t> (settings.character)];
     return law::blend.apply (part, settings.amount, 0.0f, 1.0f);
 }
 
@@ -588,19 +538,6 @@ void Dynamics::process (const float* key, float* frame, int channels, float keyG
     const float gain = main.process (frame, channels);
     for (int c = 0; c < channels; ++c)
         frame[c] *= gain;
-
-    const float part = share.next();
-    if (part > 0.0f || share.moving())
-    {
-        const float squeezed = parallel.process (frame, channels);
-        for (int c = 0; c < channels; ++c)
-        {
-            float wet = frame[c] * squeezed;
-            if (mode == Mode::room)
-                wet = parallelTop.process (static_cast<size_t> (c), wet);
-            frame[c] += (wet - frame[c]) * part;
-        }
-    }
 }
 
 } // namespace drumit

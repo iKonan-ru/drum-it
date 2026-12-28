@@ -24,15 +24,10 @@ int lookahead (Mode mode, double sampleRate)
             return static_cast<int> (std::ceil (sampleRate * detectorSeconds));
         case Mode::hiHat:
         case Mode::overheads:
-        case Mode::room:
             return static_cast<int> (sampleRate * attackSeconds);
         case Mode::toms:
-        case Mode::percussion:
             // вместе с одной нелинейностью - те же 1 мс
             return static_cast<int> (sampleRate * attackSeconds) - Shaper::latency;
-        case Mode::drumBus:
-            // нелинейностей две, вместе с ними - те же 1 мс
-            return static_cast<int> (sampleRate * attackSeconds) - 2 * Shaper::latency;
         case Mode::none:
             break;
     }
@@ -41,7 +36,7 @@ int lookahead (Mode mode, double sampleRate)
 
 bool saturates (Mode mode)
 {
-    return mode == Mode::kick || mode == Mode::snare || mode == Mode::percussion || mode == Mode::drumBus;
+    return mode == Mode::kick || mode == Mode::snare;
 }
 
 bool hasLayers (Mode mode) { return mode == Mode::kick || mode == Mode::snare; }
@@ -51,7 +46,7 @@ float earlyDb (Mode mode) { return mode == Mode::kick ? -5.0f : -1.0f; }
 
 bool limitsPeaks (Mode mode)
 {
-    return mode == Mode::kick || mode == Mode::snare || mode == Mode::toms || mode == Mode::drumBus;
+    return mode == Mode::kick || mode == Mode::snare || mode == Mode::toms;
 }
 } // namespace
 
@@ -227,15 +222,12 @@ void Engine::control (bool switching)
     shownTone.store (dynamics.kickTone.found(), std::memory_order_relaxed);
     for (size_t i = 0; i < shownRings.size(); ++i)
         shownRings[i].store (dynamics.snareRing.found()[i], std::memory_order_relaxed);
-    saturation.set (saturates (settings.mode) ? Dynamics::saturation (settings) : 0.0f, settings.highQuality,
-                    settings.mode == Mode::drumBus ? Shaper::busDrive : Shaper::usualDrive);
+    saturation.set (saturates (settings.mode) ? Dynamics::saturation (settings) : 0.0f, settings.highQuality);
     // пока громкость дорожки не найдена, предел стоял бы не на своём месте
     peaks.set (limitsPeaks (settings.mode) && hitLevel.foundDb() != 0.0f ? std::min (settings.amount / 50.0f, 1.0f) : 0.0f, settings.highQuality);
 
-    // предел пиков поднимается вместе с атакой, иначе он съел бы прибавку удара; на шине он на 6 дБ ниже:
-    // плотность установки - от среза пиков, а не от поднятых хвостов
-    const float lower = settings.mode == Mode::drumBus ? 6.0f : 0.0f;
-    const float room = toGain (lower - 0.75f * std::max (0.0f, Dynamics::shifts (settings)[0].db));
+    // предел пиков поднимается вместе с атакой, иначе он съел бы прибавку удара
+    const float room = toGain (-0.75f * std::max (0.0f, Dynamics::shifts (settings)[0].db));
     fresh ? peakRoom.snap (room) : peakRoom.set (room);
 
     if (settings.mode == Mode::snare)
@@ -244,11 +236,6 @@ void Engine::control (bool switching)
         constexpr std::array<float, 3> size { 0.6f, 1.0f, 1.4f };
         const float part = Range3 { 0, 0.09f, 0.35f }.at (settings.macros[3]) * size[static_cast<size_t> (settings.character)];
         space.set (law::space.apply (part, settings.amount, 0.0f, 1.0f), Range3 { 0.32f, 0.48f, 0.8f }.at (settings.macros[3]), 14.0f, fresh);
-    }
-    else if (settings.mode == Mode::percussion)
-    {
-        const float part = Range3 { 0, 0.07f, 0.28f }.at (settings.macros[3]);
-        space.set (law::space.apply (part, settings.amount, 0.0f, 1.0f), Range3 { 0.25f, 0.35f, 0.55f }.at (settings.macros[3]), 9.0f, fresh);
     }
 
     // проект мог сменить и режим: значение относится к новому
@@ -406,7 +393,7 @@ void Engine::process (float* const* audio, int channels, int frames, const Setti
             }
         }
         tone.process (frame.data(), channels);
-        if (active.mode == Mode::snare || active.mode == Mode::percussion)
+        if (active.mode == Mode::snare)
             space.process (frame.data(), channels);
         if (limitsPeaks (active.mode))
         {
