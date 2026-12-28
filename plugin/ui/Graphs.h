@@ -24,7 +24,9 @@ public:
 
 private:
     void listen();
+    void startHit();
     void capture();
+    void advanceHit (float seconds);
     void updateSpectrum (float seconds);
     void updateTone();
 
@@ -45,8 +47,18 @@ private:
     {
         float low = 0.0f, high = 0.0f;
     };
-    std::array<Span, columns> before {}, after {};
-    bool hasHit = false;
+    struct Hit
+    {
+        std::array<Span, columns> before {}, after {};
+        float peak = 0.0f;
+    };
+    // новый удар рисуется слева направо, пока звучит, поверх прошлого
+    Hit fresh, past;
+    size_t captured = 0;        // готовых столбцов нового удара
+    float drawn = 0.0f;         // сколько из них уже показано
+    float shownPeak = 0.0f;     // масштаб нового удара, меняется плавно
+    float sinceStart = 0.0f;    // секунды
+    bool hasHit = false, moving = false;
 
     std::unique_ptr<juce::dsp::FFT> transform;
     std::vector<float> window, spectrum;

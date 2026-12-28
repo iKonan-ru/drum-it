@@ -69,6 +69,9 @@ void Graphs::listen()
     }
     if (std::exchange (latency, processor.getLatencySamples()) != processor.getLatencySamples())
         hitAt = -1;
+    // удар прервала смена частоты или режима: недорисованный не показывать
+    if (moving && hitAt < 0 && captured < columns)
+        hasHit = moving = false;
 
     heard = false;
     processor.monitor.read ([&] (float in, float out) {
@@ -76,7 +79,10 @@ void Graphs::listen()
         output[static_cast<size_t> (written) & mask] = out;
         const bool hit = onsets.process (&in, 1);
         if (hit && hitAt < 0)
+        {
             hitAt = written;
+            startHit();
+        }
         ++written;
         heard = true;
 
@@ -87,41 +93,78 @@ void Graphs::listen()
             hitAt = -1;
         }
     });
+    if (hitAt >= 0)
+        capture();
+}
+
+void Graphs::startHit()
+{
+    if (hasHit)
+        past = fresh;
+    fresh.peak = 0.0f;
+    captured = 0;
+    drawn = sinceStart = 0.0f;
+    // громкость соседних ударов обычно похожа: пока пик не прозвучал, масштаб прежний
+    shownPeak = past.peak;
+    hasHit = moving = true;
 }
 
 void Graphs::capture()
 {
     const double step = rate * shownMs / 1000.0 / columns;
-    const auto start = hitAt - static_cast<juce::int64> (rate * static_cast<double> (beforeHitMs) / 1000.0);
-    float peak = 1.0e-4f;
+    const double start = static_cast<double> (hitAt) - rate * static_cast<double> (beforeHitMs) / 1000.0;
 
-    const auto fill = [&] (const std::vector<float>& from, std::array<Span, columns>& to, int shift) {
-        for (size_t c = 0; c < columns; ++c)
+    // края столбца - между отсчётами: у всех столбцов одна ширина, и линия не дрожит
+    const auto span = [] (const std::vector<float>& from, size_t wrap, double a, double b) {
+        const auto sample = [&] (juce::int64 i) { return i < 0 ? 0.0f : from[static_cast<size_t> (i) & wrap]; };
+        const auto at = [&] (double place) {
+            const auto i = static_cast<juce::int64> (std::floor (place));
+            return sample (i) + (sample (i + 1) - sample (i)) * static_cast<float> (place - static_cast<double> (i));
+        };
+        const float first = at (a), second = at (b);
+        Span result { juce::jmin (first, second), juce::jmax (first, second) };
+        for (auto i = static_cast<juce::int64> (std::ceil (a)); static_cast<double> (i) < b; ++i)
         {
-            const auto a = start + shift + static_cast<juce::int64> (static_cast<double> (c) * step),
-                       b = juce::jmax (a + 1, start + shift + static_cast<juce::int64> (static_cast<double> (c + 1) * step));
-            Span span { 1.0e9f, -1.0e9f };
-            for (auto i = a; i < b; ++i)
-            {
-                const float x = i < 0 ? 0.0f : from[static_cast<size_t> (i) & mask];
-                span.low = juce::jmin (span.low, x);
-                span.high = juce::jmax (span.high, x);
-            }
-            peak = juce::jmax (peak, span.high, -span.low);
-            to[c] = span;
+            result.low = juce::jmin (result.low, sample (i));
+            result.high = juce::jmax (result.high, sample (i));
         }
+        return result;
     };
-    fill (input, before, 0);
-    fill (output, after, latency);
 
-    // общий масштаб: разница до и после видна как есть
-    for (auto* side : { &before, &after })
-        for (auto& span : *side)
-        {
-            span.low *= 58.0f / peak;
-            span.high *= 58.0f / peak;
-        }
-    hasHit = true;
+    for (; captured < columns; ++captured)
+    {
+        const double a = start + static_cast<double> (captured) * step, b = a + step;
+        if (b + latency + 1.0 >= static_cast<double> (written))
+            return;
+        fresh.before[captured] = span (input, mask, a, b);
+        fresh.after[captured] = span (output, mask, a + latency, b + latency);
+        for (const auto* side : { &fresh.before[captured], &fresh.after[captured] })
+            fresh.peak = juce::jmax (fresh.peak, side->high, -side->low);
+    }
+}
+
+void Graphs::advanceHit (float seconds)
+{
+    if (! moving)
+        return;
+
+    // звук приходит порциями по размеру буфера DAW, а линия движется ровно и догоняет, если отстала
+    constexpr float perSecond = static_cast<float> (columns / shownMs * 1000.0);
+    const float was = drawn, peakWas = shownPeak;
+    const float ready = static_cast<float> (captured), late = (ready - drawn) / (0.1f * perSecond);
+    drawn = juce::jmin (ready, drawn + seconds * perSecond * (1.0f + late));
+    sinceStart += seconds;
+
+    const float wanted = sinceStart < 0.03f ? juce::jmax (fresh.peak, past.peak) : fresh.peak;
+    shownPeak = wanted > shownPeak ? wanted : shownPeak + (wanted - shownPeak) * (1.0f - std::exp (-seconds / 0.04f));
+    if (captured == columns && drawn >= static_cast<float> (columns) && shownPeak < fresh.peak * 1.002f)
+    {
+        shownPeak = fresh.peak;
+        moving = false;
+    }
+    // звук остановился посреди удара - рисовать нечего
+    if (moving && juce::exactlyEqual (was, drawn) && std::abs (peakWas - shownPeak) < 1.0e-5f && sinceStart > 0.2f)
+        return;
     repaint (0, 0, juce::roundToInt (hitX + hitWidth) + 10, getHeight());
 }
 
@@ -215,6 +258,7 @@ void Graphs::updateTone()
 void Graphs::update (float seconds)
 {
     listen();
+    advanceHit (seconds);
     updateSpectrum (seconds);
     updateTone();
 }
@@ -230,26 +274,6 @@ void Graphs::paint (juce::Graphics& g)
     const auto label = [&] (const juce::String& text, float x, float baseline, juce::Colour colour,
                             juce::Justification place = juce::Justification::centred) {
         drawText (g, text, x, baseline + 0.5f, 13.0f, colour, place);
-    };
-    const auto shape = [&] (auto&& at, int count, bool band) {
-        // полоса между краями или линия от точки к точке
-        juce::Path path;
-        float last = 0.0f;
-        for (int i = 0; i < count; ++i)
-        {
-            auto [x, first, second] = at (i);
-            // сначала ближний край: на подъёме и спаде волны линия идёт без ступенек
-            if (std::abs (second - last) < std::abs (first - last))
-                std::swap (first, second);
-            if (i == 0)
-                path.startNewSubPath (x, first);
-            else
-                path.lineTo (x, first);
-            if (band)
-                path.lineTo (x, second);
-            last = band ? second : first;
-        }
-        return path;
     };
 
     if (g.clipRegionIntersects (juce::Rectangle<int> (0, 0, juce::roundToInt (hitX + hitWidth) + 10, getHeight())))
@@ -280,27 +304,58 @@ void Graphs::paint (juce::Graphics& g)
 
         if (hasHit)
         {
+            constexpr float width = hitWidth / columns, soft = 24.0f; // переход от прошлого удара к новому, столбцов
+            // у каждого удара свой масштаб, общий для входа и выхода: разница до и после видна как есть
+            const auto edge = [&] (auto side, auto end, size_t c) {
+                const float fromPast = (past.*side)[c].*end * 58.0f / juce::jmax (past.peak, 1.0e-4f);
+                if (c >= captured)
+                    return middle - fromPast;
+                const float part = drawn >= static_cast<float> (columns) ? 1.0f : juce::jlimit (0.0f, 1.0f, (drawn - static_cast<float> (c)) / soft);
+                const float now = (fresh.*side)[c].*end * 58.0f / juce::jmax (shownPeak, 1.0e-4f);
+                return middle - (fromPast + (now - fromPast) * part);
+            };
+            const auto placeOf = [&] (size_t c) { return hitX + (static_cast<float> (c) + 0.5f) * width; };
+            // впереди линии прошлый удар приглушён
+            const float ahead = 1.0f - 0.72f * juce::jmin (1.0f, sinceStart / 0.07f);
+            const auto fill = [&] (juce::Colour colour, float alpha) {
+                const float front = drawn / static_cast<float> (columns);
+                if (front >= 1.0f)
+                {
+                    g.setColour (colour.withAlpha (alpha));
+                    return;
+                }
+                juce::ColourGradient gradient (colour.withAlpha (alpha), hitX, 0.0f, colour.withAlpha (alpha * ahead), hitX + hitWidth, 0.0f, false);
+                gradient.addColour (static_cast<double> (juce::jmax (0.0f, front - soft / static_cast<float> (columns))), colour.withAlpha (alpha));
+                gradient.addColour (static_cast<double> (front), colour.withAlpha (alpha * ahead));
+                g.setGradientFill (gradient);
+            };
+
             juce::Path dry;
             dry.startNewSubPath (hitX, middle);
             for (size_t c = 0; c < columns; ++c)
-                dry.lineTo (hitX + static_cast<float> (c) * 0.5f, middle - juce::jmax (0.0f, before[c].high));
+                dry.lineTo (placeOf (c), juce::jmin (middle, edge (&Hit::before, &Span::high, c)));
             dry.lineTo (hitX + hitWidth, middle);
             for (size_t c = columns; c-- > 0;)
-                dry.lineTo (hitX + static_cast<float> (c) * 0.5f, middle - juce::jmin (0.0f, before[c].low));
+                dry.lineTo (placeOf (c), juce::jmax (middle, edge (&Hit::before, &Span::low, c)));
             dry.closeSubPath();
-            g.setColour (colour::dim.withAlpha (0.32f));
+            fill (colour::dim, 0.32f);
             g.fillPath (dry);
 
             if (! settings.bypass)
             {
-                const auto wet = shape ([&] (int i) {
-                    const auto& span = after[static_cast<size_t> (i)];
-                    return std::tuple { hitX + static_cast<float> (i) * 0.5f, middle - span.high, middle - span.low };
-                }, columns, true);
-                g.setColour (colour::glow.withAlpha (0.19f));
-                g.strokePath (wet, juce::PathStrokeType (4.5f));
-                g.setColour (colour::gold);
-                g.strokePath (wet, juce::PathStrokeType (1.35f));
+                // верхний и нижний края волны наклонными отрезками: без ступенек на крутых участках
+                juce::Path wet;
+                wet.startNewSubPath (placeOf (0), edge (&Hit::after, &Span::high, 0));
+                for (size_t c = 1; c < columns; ++c)
+                    wet.lineTo (placeOf (c), edge (&Hit::after, &Span::high, c));
+                for (size_t c = columns; c-- > 0;)
+                    wet.lineTo (placeOf (c), edge (&Hit::after, &Span::low, c));
+                wet.closeSubPath();
+                fill (colour::glow, 0.19f);
+                g.strokePath (wet, juce::PathStrokeType (4.5f, juce::PathStrokeType::curved));
+                fill (colour::gold, 1.0f);
+                g.fillPath (wet);
+                g.strokePath (wet, juce::PathStrokeType (1.35f, juce::PathStrokeType::curved));
             }
         }
     }
@@ -335,10 +390,10 @@ void Graphs::paint (juce::Graphics& g)
 
     if (! settings.bypass)
     {
-        const auto curve = shape ([&] (int i) {
-            const float y = atDb (tone[static_cast<size_t> (i)]);
-            return std::tuple { toneX + toneWidth * static_cast<float> (i) / (toneSteps - 1), y, y };
-        }, toneSteps, false);
+        juce::Path curve;
+        curve.startNewSubPath (toneX, atDb (tone[0]));
+        for (size_t i = 1; i < tone.size(); ++i)
+            curve.lineTo (toneX + toneWidth * static_cast<float> (i) / (toneSteps - 1), atDb (tone[i]));
         g.setColour (colour::glow.withAlpha (0.19f));
         g.strokePath (curve, juce::PathStrokeType (5.0f, juce::PathStrokeType::curved));
         g.setColour (colour::gold);
