@@ -37,7 +37,7 @@ struct ModeDynamics
     Range3 attack {}, tail {};
     Transient::Zones zones {};
     std::array<float, 3> attackCharacter {}, tailCharacter {};
-    int clickMacro = -1; // щелчок в начале удара, пока только Kick и Snare
+    int clickMacro = -1; // щелчок в начале удара: Kick, Snare, Toms
     Range3 click {};
     std::array<float, 3> clickCharacter {};
     std::array<Compressor::Setup, 3> main {}; // по характерам; предел 0 - компрессора нет
@@ -63,8 +63,8 @@ const ModeDynamics& dynamicsOf (Mode mode)
                  { { { -18, 3, 13, 80, 0, 4 }, { -18, 4, 16, 105, 0, 5 }, { -18, 5, 20, 140, 0, 7 } } }, { 0.15f, 0.22f, 0.4f } };
         // Softness, Wash
         t[3] = { 1, 2, { 0, -2.5f, -8 }, { -8, 0, 8 }, { 9, 20, 35, 105 }, {}, {}, {} };
-        // Attack, Sustain
-        t[4] = { 1, 2, { -4, 3, 9 }, { -9, 1, 8 }, { 24, 45, 70, 180 }, {}, {}, -1, {}, {},
+        // Attack, Sustain; Attack ведёт и щелчок палочки
+        t[4] = { 1, 2, { -4, 1, 9 }, { -9, 1, 8 }, { 24, 45, 70, 180, 10 }, {}, {}, 1, { -4, 7, 12 }, {},
                  all ({ -18, 4, 24, 115, 65, 5 }) };
         // Size
         t[6] = { -1, 1, {}, { -10, 0, 8 }, { 0, 85, 130, 380 }, {}, {}, {} };
